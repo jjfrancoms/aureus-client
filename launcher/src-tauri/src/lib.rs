@@ -23,6 +23,7 @@ pub mod discord;
 pub mod java_settings;
 pub mod logs;
 pub mod modes;
+pub mod network;
 pub mod professional;
 pub mod servers;
 pub mod version_manager;
@@ -813,21 +814,7 @@ async fn install_selected_version(
             "Fabric",
             format!("Instalando Fabric Loader {loader_version}"),
         );
-        let installer = std::env::temp_dir().join("aureus-fabric-installer-general.jar");
-        fs::write(&installer, FABRIC_INSTALLER_BYTES).map_err(|error| error.to_string())?;
-        let output = std::process::Command::new(&java_path)
-            .arg("-jar")
-            .arg(&installer)
-            .arg("client")
-            .arg("-dir")
-            .arg(&minecraft)
-            .arg("-mcversion")
-            .arg(&version)
-            .arg("-loader")
-            .arg(loader_version)
-            .output()
-            .map_err(|error| format!("No se pudo ejecutar Fabric Installer: {error}"))?;
-        let _ = fs::remove_file(installer);
+        let output = run_fabric_installer(&java_path, &minecraft, &version, loader_version)?;
         if output.status.success() {
             ensure_not_cancelled(&runtime)?;
             emit_launch(
@@ -882,6 +869,190 @@ async fn install_selected_version(
         format!("Minecraft {version} preparado con Fabric y {mod_count} mods compatibles")
     } else {
         format!("Minecraft {version} preparado en modo Vanilla; Fabric no está disponible")
+    })
+}
+
+fn run_fabric_installer(
+    java_path: &Path,
+    minecraft: &Path,
+    version: &str,
+    loader_version: &str,
+) -> Result<std::process::Output, String> {
+    let installer = std::env::temp_dir().join(format!(
+        "aureus-fabric-installer-{}.jar",
+        std::process::id()
+    ));
+    fs::write(&installer, FABRIC_INSTALLER_BYTES).map_err(|error| error.to_string())?;
+    let mut command = std::process::Command::new(java_path);
+    #[cfg(target_os = "windows")]
+    command.creation_flags(0x08000000);
+    let output = command
+        .arg("-jar")
+        .arg(&installer)
+        .arg("client")
+        .arg("-dir")
+        .arg(minecraft)
+        .arg("-mcversion")
+        .arg(version)
+        .arg("-loader")
+        .arg(loader_version)
+        .output()
+        .map_err(|error| format!("No se pudo ejecutar Fabric Installer: {error}"));
+    let _ = fs::remove_file(installer);
+    output
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NetworkSyncResult {
+    instance_id: String,
+    name: String,
+    address: String,
+    minecraft: String,
+    downloaded: usize,
+    unchanged: usize,
+    removed: usize,
+    disabled: Vec<String>,
+}
+
+/// Prepara (si hace falta) Minecraft, Java y Fabric para un servidor de la red
+/// y deja la carpeta de mods exactamente como la publicó el owner.
+#[tauri::command]
+async fn sync_network_server(
+    app: tauri::AppHandle,
+    runtime: State<'_, RuntimeState>,
+    id: String,
+) -> Result<NetworkSyncResult, String> {
+    runtime.cancel_requested.store(false, Ordering::SeqCst);
+    version_manager::reset_download_metrics();
+    let config = network::NetworkConfig::embedded()?;
+    let client = network::http_client(&config)?;
+    emit_launch(&app, 4, "Red", "Comprobando la lista firmada de servidores");
+    let loaded = network::load_index(&config, &client).await?;
+    let entry = loaded
+        .index
+        .servers
+        .iter()
+        .find(|server| server.id == id)
+        .cloned()
+        .ok_or("Ese servidor ya no está en la red")?;
+    let address = servers::ServerAddress::parse(&entry.address)?;
+    let manifest = network::load_manifest(&config, &client, &entry).await?;
+    let instance_id = network::server_instance_id(&entry.id);
+    let instance_dir = professional::instance_root(&instance_id)?;
+    fs::create_dir_all(instance_dir.join("mods")).map_err(|error| error.to_string())?;
+    let version = manifest.minecraft.clone();
+    let loader = manifest.loader.version.clone();
+    let descriptor_path = instance_dir.join("aureus-instance.json");
+    let current: Option<serde_json::Value> = fs::read(&descriptor_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let base_ready = current.as_ref().is_some_and(|value| {
+        value["version"] == version.as_str()
+            && value["loaderVersion"] == loader.as_str()
+            && value["state"] == "fabric-ready"
+            && ["versionJson", "clientJar", "javaPath"].iter().all(|key| {
+                value[*key]
+                    .as_str()
+                    .is_some_and(|path| Path::new(path).exists())
+            })
+    });
+    let mut descriptor = if base_ready {
+        current.unwrap_or_default()
+    } else {
+        if loaded.from_cache {
+            return Err("Sin conexión: no se puede preparar este servidor por primera vez".into());
+        }
+        let minecraft = minecraft_directory()
+            .ok_or("No se pudo localizar la carpeta compartida de Minecraft")?;
+        let official = reqwest::Client::builder()
+            .user_agent(concat!("Aureus-Launcher/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|error| error.to_string())?;
+        emit_launch(&app, 10, "Minecraft", format!("Preparando Minecraft {version}"));
+        let installed =
+            version_manager::install_official_version(&version, &minecraft, &official).await?;
+        ensure_not_cancelled(&runtime)?;
+        let launch_meta = version_manager::read_launch_metadata(&installed.version_json)?;
+        emit_launch(&app, 22, "Java", format!("Preparando Java {}", launch_meta.java_major));
+        let java_path = version_manager::ensure_java_runtime(
+            launch_meta.java_major,
+            &aureus_data_directory()?.join("runtimes"),
+            &official,
+        )
+        .await?;
+        ensure_not_cancelled(&runtime)?;
+        emit_launch(&app, 28, "Fabric", format!("Instalando Fabric Loader {loader}"));
+        let output = run_fabric_installer(&java_path, &minecraft, &version, &loader)?;
+        if !output.status.success() {
+            return Err(format!(
+                "Fabric Loader {loader} no se pudo instalar para Minecraft {version}"
+            ));
+        }
+        serde_json::json!({
+            "version": version, "versionJson": installed.version_json, "clientJar": installed.client_jar,
+            "assetIndex": installed.asset_index_id, "gameDirectory": instance_dir,
+            "state": "fabric-ready", "loaderVersion": loader, "javaPath": java_path
+        })
+    };
+    ensure_not_cancelled(&runtime)?;
+    let include_aureus = manifest.include_aureus_mod && version == MINECRAFT_VERSION;
+    let aureus_path = instance_dir.join("mods").join(MOD_FILE_NAME);
+    if include_aureus {
+        fs::write(&aureus_path, MOD_BYTES).map_err(|error| error.to_string())?;
+    } else if aureus_path.exists() {
+        fs::remove_file(&aureus_path).map_err(|error| error.to_string())?;
+    }
+    let extra: Vec<&str> = if include_aureus { vec![MOD_FILE_NAME] } else { Vec::new() };
+    let previous = network::read_state(&instance_dir);
+    let plan = network::plan_sync(&instance_dir, &manifest, &previous, &extra)?;
+    let progress_app = app.clone();
+    let server_name = entry.name.clone();
+    let progress = move |done: usize, total: usize, path: &str| {
+        let percent = if total == 0 { 90 } else { 35 + (done * 55 / total) as u8 };
+        let detail = if path.is_empty() {
+            format!("{server_name}: archivos verificados")
+        } else {
+            format!("{server_name}: {} de {total} · {path}", done + 1)
+        };
+        emit_launch(&progress_app, percent, "Mods", detail);
+    };
+    let outcome = network::apply_plan(
+        &client,
+        &instance_dir,
+        &manifest,
+        &entry.manifest.sha512,
+        plan,
+        &runtime.cancel_requested,
+        &progress,
+    )
+    .await?;
+    descriptor["modCount"] = serde_json::json!(manifest
+        .files
+        .iter()
+        .filter(|file| file.path.starts_with("mods/"))
+        .count()
+        + usize::from(include_aureus));
+    descriptor["networkServer"] = serde_json::json!(entry.id);
+    fs::write(
+        &descriptor_path,
+        serde_json::to_vec_pretty(&descriptor).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let java_path = descriptor["javaPath"].as_str().map(str::to_string);
+    professional::register_named_instance(&instance_id, &entry.name, &version, java_path)?;
+    fs::write(selected_instance_path()?, &instance_id).map_err(|error| error.to_string())?;
+    fs::write(selected_version_path()?, &version).map_err(|error| error.to_string())?;
+    emit_launch(&app, 95, "Listo", format!("{} está al día", entry.name));
+    Ok(NetworkSyncResult {
+        instance_id,
+        name: entry.name,
+        address: address.display(),
+        minecraft: version,
+        downloaded: outcome.downloaded,
+        unchanged: outcome.unchanged,
+        removed: outcome.removed,
+        disabled: outcome.disabled,
     })
 }
 
@@ -1244,7 +1415,8 @@ fn launch_selected_minecraft(
     let instance_dir = aureus_data_directory()?
         .join("instances-data")
         .join(&instance_id);
-    if version == MINECRAFT_VERSION {
+    // En los servidores de la red los packs los decide el owner.
+    if version == MINECRAFT_VERSION && !network::is_server_instance(&instance_id) {
         ensure_default_resource_pack(&instance_dir)?;
     }
     let descriptor: InstanceDescriptor = serde_json::from_slice(
@@ -1888,7 +2060,9 @@ pub fn run() {
             remove_minecraft_account,
             logout_minecraft_account,
             check_launcher_update,
-            select_managed_instance
+            select_managed_instance,
+            network::network_overview,
+            sync_network_server
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar Aureus Launcher");

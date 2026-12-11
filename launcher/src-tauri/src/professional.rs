@@ -155,6 +155,14 @@ pub(crate) fn instance_root(id: &str) -> Result<PathBuf, String> {
     validate_id(id)?;
     Ok(data_root()?.join("instances-data").join(id))
 }
+/// El prefijo `server-` queda reservado para las instancias de la red.
+fn reserved_for_network(id: &str) -> Result<(), String> {
+    if crate::network::is_server_instance(id) {
+        Err("Los nombres que empiezan con \"server-\" están reservados para los servidores de la red".into())
+    } else {
+        Ok(())
+    }
+}
 pub(crate) fn validate_id(id: &str) -> Result<(), String> {
     if id.is_empty()
         || id.len() > 64
@@ -219,9 +227,38 @@ pub fn register_prepared_instance(
     java_path: Option<String>,
 ) -> Result<(), String> {
     let existing = read_instances()?.into_iter().find(|item| item.id == id);
+    register_instance(existing, id, &format!("Minecraft {version}"), version, java_path)
+}
+
+/// Registra la instancia de un servidor de la red con el nombre que eligió el
+/// owner, conservando la memoria y Java que el jugador haya ajustado.
+pub fn register_named_instance(
+    id: &str,
+    name: &str,
+    version: &str,
+    java_path: Option<String>,
+) -> Result<(), String> {
+    let existing = read_instances()?
+        .into_iter()
+        .find(|item| item.id == id)
+        .map(|item| ManagedInstance {
+            name: name.into(),
+            minecraft_version: version.into(),
+            ..item
+        });
+    register_instance(existing, id, name, version, java_path)
+}
+
+fn register_instance(
+    existing: Option<ManagedInstance>,
+    id: &str,
+    name: &str,
+    version: &str,
+    java_path: Option<String>,
+) -> Result<(), String> {
     let instance = existing.unwrap_or(ManagedInstance {
         id: id.into(),
-        name: format!("Minecraft {version}"),
+        name: name.into(),
         minecraft_version: version.into(),
         memory_mb: 5120,
         resolution_width: 1280,
@@ -287,6 +324,7 @@ pub fn duplicate_managed_instance(
 ) -> Result<ManagedInstance, String> {
     validate_id(&source_id)?;
     validate_id(&new_id)?;
+    reserved_for_network(&new_id)?;
     let mut items = read_instances()?;
     if items.iter().any(|item| item.id == new_id) {
         return Err("Ya existe una instancia con ese identificador".into());
@@ -511,6 +549,9 @@ pub fn toggle_instance_content(
     if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
         return Err("Nombre de archivo no válido".into());
     }
+    if kind != "resourcepack" && kind != "shader" {
+        crate::network::ensure_user_managed(&instance_id)?;
+    }
     let root = content_directory(&instance_id, &kind)?;
     let current = root.join(&name);
     if !current.is_file() {
@@ -679,6 +720,7 @@ pub fn import_instance(
     version: String,
 ) -> Result<ManagedInstance, String> {
     validate_id(&new_id)?;
+    reserved_for_network(&new_id)?;
     validate_id(&version).map_err(|_| "Versión de Minecraft no válida".to_string())?;
     let file = fs::File::open(&archive_path).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
@@ -1031,6 +1073,7 @@ pub fn apply_profile_content_policy(
     instance_id: String,
     profile: String,
 ) -> Result<String, String> {
+    crate::network::ensure_user_managed(&instance_id)?;
     let root = instance_root(&instance_id)?;
     let mods = root.join("mods");
     let shaders = root.join("shaderpacks");
@@ -1353,6 +1396,7 @@ pub async fn install_modrinth(
     version: String,
     project_id: String,
 ) -> Result<String, String> {
+    crate::network::ensure_user_managed(&instance_id)?;
     let client = reqwest::Client::builder()
         .user_agent(concat!("Aureus-Launcher/", env!("CARGO_PKG_VERSION")))
         .build()
