@@ -9,6 +9,7 @@
 - RAM recomendada por servidor, que nunca supera la mitad de la memoria del equipo y avisa si no alcanza.
 - Descargas de la red en paralelo y preparación en segundo plano al abrir el launcher.
 - Modo red: con una red configurada se ocultan las herramientas generales; Ajustes → Herramientas avanzadas las muestra.
+- Orden de acciones: Biblioteca agrupa sus herramientas en Mantenimiento, Gestionar instancia y Problemas, sin el botón repetido de contenido; Perfil recomendado y Modos de juego pasan a Rendimiento; Importar skin pasa a Cuenta; la lista de tu red queda solo en Servidores.
 
 ## 0.4.0
 

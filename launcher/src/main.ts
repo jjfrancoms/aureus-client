@@ -37,7 +37,7 @@ type NewsItem = { title: string; body: string; date: string };
 type NetworkServer = { id: string; instanceId: string; name: string; description: string; address: string; minecraft: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; fileCount: number; synced: boolean };
 type NetworkOverview = { configured: boolean; fromCache: boolean; error: string | null; name: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; servers: NetworkServer[] };
 type NetworkSyncResult = { instanceId: string; name: string; address: string; minecraft: string; downloaded: number; unchanged: number; removed: number; disabled: string[]; memoryMb: number; memoryWarning: string | null };
-type ViewName = "home" | "instances" | "servers" | "performance" | "skins" | "account" | "settings";
+type ViewName = "home" | "instances" | "servers" | "performance" | "account" | "settings";
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const all = <T extends HTMLElement>(selector: string) => [...document.querySelectorAll<T>(selector)];
@@ -46,7 +46,6 @@ const pageCopy: Record<ViewName, [string, string]> = {
   instances: ["Instancias", "Administra Aureus y su instalación de Minecraft."],
   servers: ["Servidores", "Comprueba tus servidores y entra directo."],
   performance: ["Rendimiento", "Prioriza fluidez, equilibrio o calidad visual."],
-  skins: ["Skins", "Importa y previsualiza apariencias para Minecraft."],
   account: ["Cuenta", "Gestiona Microsoft, la licencia y el acceso sin conexión."],
   settings: ["Ajustes", "Configura tu cuenta y las preferencias del launcher."],
 };
@@ -228,8 +227,6 @@ function displaySkin(blob: Blob | null, name = "Skin importada") {
   canvas.style.backgroundImage = `url(${skinObjectUrl})`;
   canvas.classList.add("has-skin");
   el("#skin-name").textContent = name;
-  el("#skin-library").textContent = name;
-  el("#skin-library").classList.add("has-item");
 }
 
 function showNotice(message: string, tone: "neutral" | "success" | "error" = "neutral") {
@@ -463,7 +460,7 @@ function prefetchNetworkServer() {
 }
 
 function renderNetwork(overview: NetworkOverview) {
-  for (const id of ["#network-home", "#network-servers"]) {
+  for (const id of ["#network-servers"]) {
     const panel = el(id);
     panel.hidden = !overview.configured;
     if (!overview.configured) continue;
@@ -483,7 +480,7 @@ function renderNetwork(overview: NetworkOverview) {
       list.className = "network-server-list";
       list.append(...overview.servers.map(networkCard));
       content.push(list);
-      if (id === "#network-home") {
+      if (id === "#network-servers") {
         content.push(Object.assign(document.createElement("small"), { id: "network-prefetch-status", className: "network-prefetch-status" }));
         if (overview.news.length) content.push(newsList(overview.news));
       }
@@ -1269,7 +1266,6 @@ window.addEventListener("DOMContentLoaded", async () => {
     localStorage.setItem("aureus.sidebarCollapsed", String(collapsed));
   });
 
-  el("#refresh-content").addEventListener("click", showInstanceContent);
   el("#open-content").addEventListener("click", async () => { await showInstanceContent(); el("#content-manager").scrollIntoView({ behavior: "smooth", block: "start" }); });
   el("#close-content").addEventListener("click", () => el("#content-manager").hidden = true);
   el("#search-mods").addEventListener("click", searchMods);

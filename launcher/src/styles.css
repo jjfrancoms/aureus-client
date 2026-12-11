@@ -1260,3 +1260,10 @@ body.sidebar-collapsed .quick-accounts { display:none; }
 body:not(.has-network) .network-only { display: none; }
 body.network-mode .advanced-only { display: none !important; }
 .network-prefetch-status { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+
+/* Herramientas de Biblioteca agrupadas */
+.tool-group { padding-top: 14px; border-top: 1px solid var(--border); }
+.tool-group .panel-kicker { display: block; margin: 0 0 10px; }
+.tool-group .compact-actions { padding-top: 0; border-top: 0; }
+.tool-group + .tool-group { margin-top: 14px; }
+.recommended-profile { margin-top: 14px; }

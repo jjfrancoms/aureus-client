@@ -104,8 +104,7 @@ de los jugadores en la siguiente sincronización.
   mods experimentales. **Ajustes → Herramientas avanzadas** los vuelve a mostrar.
 - En **Inicio**, el botón PLAY entra al último servidor de la red que eligió (o al
   primero), después de comprobar y actualizar sus archivos.
-- En **Inicio** y **Servidores** aparecen tus servidores con logo, estado en línea y
-  noticias.
+- En **Servidores** aparecen tus servidores con logo, estado en línea y noticias.
 - Sin conexión, Aureus muestra la última lista verificada; para jugar necesita que la
   instancia ya esté preparada.
 - Sus instancias personales siguen disponibles en **Biblioteca**. En las instancias de
