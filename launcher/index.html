@@ -14,6 +14,7 @@
       <nav aria-label="Navegación principal">
         <button class="nav-item active" data-view="home"><span>⌂</span>Inicio</button>
         <button class="nav-item" data-view="instances"><span>◇</span>Biblioteca</button>
+        <button class="nav-item" data-view="servers"><span>◎</span>Servidores</button>
         <button class="nav-item" data-view="performance"><span>◔</span>Rendimiento</button>
         <button class="nav-item" data-view="settings"><span>⚙</span>Ajustes</button>
       </nav>
@@ -69,6 +70,19 @@
           <p id="log-meta" class="muted-copy">Los tokens de sesión y tu carpeta personal se ocultan antes de mostrar o copiar.</p>
           <pre id="log-output" class="log-output" tabindex="0" aria-label="Contenido del registro"></pre>
         </article>
+      </section>
+
+      <section class="view" data-view-panel="servers">
+        <div class="library-heading"><div><span class="panel-kicker">SERVIDORES</span><h2>Tus servidores</h2><p>Comprueba si están en línea y entra directo desde Aureus.</p></div><button id="ping-all-servers" class="secondary">Actualizar todos</button></div>
+        <article class="panel server-form">
+          <form id="server-form" class="server-form-row">
+            <div class="library-select"><label for="server-name">Nombre</label><input id="server-name" maxlength="48" placeholder="Mi servidor" /></div>
+            <div class="library-select"><label for="server-address">Dirección</label><input id="server-address" maxlength="260" placeholder="play.ejemplo.net o 1.2.3.4:25565" required /></div>
+            <button class="primary" type="submit">Añadir</button>
+          </form>
+          <small id="server-feedback" class="muted-copy">El ping usa el puerto indicado o 25565. Los servidores que solo publican un registro SRV pueden no responder al ping, pero sí aceptan la entrada directa.</small>
+        </article>
+        <article class="panel"><div id="server-list" class="content-list server-list"><p class="muted-copy">Todavía no añadiste servidores.</p></div></article>
       </section>
 
       <section class="view" data-view-panel="performance">
@@ -147,6 +161,7 @@
           <div><span>Memoria</span><b id="confirm-memory">5 GB</b></div>
           <div><span>Perfil</span><b id="confirm-profile">Personalizado</b></div>
           <div><span>Contenido</span><b id="confirm-content">Fabric</b></div>
+          <div id="confirm-server-row" hidden><span>Servidor</span><b id="confirm-server">—</b></div>
         </div>
         <div class="confirmation-actions">
           <button id="configure-before-launch" type="button" class="secondary">Configurar</button>

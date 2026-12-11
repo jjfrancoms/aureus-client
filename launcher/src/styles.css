@@ -1211,3 +1211,17 @@ textarea:focus {
 .quick-accounts button span { display:grid; place-items:center; width:20px; height:20px; border-radius:6px; background:rgba(255,255,255,.08); font-weight:700; }
 body.sidebar-collapsed .quick-accounts { display:none; }
 .account-actions { display:flex; gap:8px; }
+
+/* Servidores */
+.server-form-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto; gap:12px; align-items:end; }
+.server-form-row input { width:100%; box-sizing:border-box; }
+.server-list { max-height:none; }
+.server-entry { display:grid; grid-template-columns:44px minmax(0,1fr) auto; gap:12px; align-items:center; padding:11px 12px; border:1px solid var(--border); border-radius:10px; }
+.server-entry img, .server-entry .server-icon { width:44px; height:44px; border-radius:8px; image-rendering:pixelated; background:rgba(255,255,255,.06); display:grid; place-items:center; font-weight:700; }
+.server-entry strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.server-entry small { display:block; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.server-entry .server-motd { color:#cfd4cc; }
+.server-entry .actions { display:flex; gap:8px; }
+.server-entry[data-online="true"] .server-state { color:#9be08f; }
+.server-entry[data-online="false"] .server-state { color:#ff8a80; }
+@media (max-width: 760px) { .server-form-row { grid-template-columns:1fr; } }

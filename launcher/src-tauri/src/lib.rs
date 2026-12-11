@@ -20,6 +20,7 @@ use tauri::{Emitter, Manager, State};
 pub mod java_settings;
 pub mod logs;
 pub mod professional;
+pub mod servers;
 pub mod version_manager;
 
 const CLIENT_ID: &str = "4e82ebb8-bdf1-48f8-a1c2-8a62cd1be7a8";
@@ -1192,12 +1193,32 @@ fn replace_launch_tokens(
         })
 }
 
+/// Argumentos para entrar directo a un servidor. Desde 1.20 Minecraft usa
+/// `--quickPlayMultiplayer`; las versiones anteriores aceptan `--server`.
+fn server_join_arguments(version_json_text: &str, server: &servers::ServerAddress) -> Vec<String> {
+    if version_json_text.contains("quickPlayMultiplayer") {
+        vec!["--quickPlayMultiplayer".into(), server.display()]
+    } else {
+        vec![
+            "--server".into(),
+            server.host.clone(),
+            "--port".into(),
+            server.port.to_string(),
+        ]
+    }
+}
+
 #[tauri::command]
 fn launch_selected_minecraft(
     app: tauri::AppHandle,
     auth: State<'_, AuthState>,
     runtime: State<'_, RuntimeState>,
+    server: Option<String>,
 ) -> Result<String, String> {
+    let server = server
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| servers::ServerAddress::parse(&value))
+        .transpose()?;
     let version = read_selected_version();
     let instance_id = read_selected_instance();
     if runtime
@@ -1357,6 +1378,11 @@ fn launch_selected_minecraft(
             "--height",
             &height.to_string(),
         ]);
+    }
+    if let Some(server) = &server {
+        let version_text = fs::read_to_string(&descriptor.version_json).unwrap_or_default();
+        command.args(server_join_arguments(&version_text, server));
+        emit_launch(&app, 80, "Servidor", format!("Entrando a {}", server.display()));
     }
     let mut child = command
         .stdout(Stdio::from(stdout))
@@ -1797,6 +1823,10 @@ pub fn run() {
             current_minecraft_session,
             logs::list_game_logs,
             read_game_log,
+            servers::list_servers,
+            servers::save_server,
+            servers::remove_server,
+            servers::ping_server,
             professional::managed_instances,
             professional::upsert_managed_instance,
             professional::duplicate_managed_instance,
@@ -1853,5 +1883,18 @@ mod tests {
         assert!(session_is_fresh(&stored, 9_000));
         assert!(!session_is_fresh(&stored, 9_700));
         assert!(!session_is_fresh(&stored, 10_001));
+    }
+
+    #[test]
+    fn server_join_uses_quick_play_when_the_version_supports_it() {
+        let server = servers::ServerAddress::parse("play.example.org:25570").unwrap();
+        assert_eq!(
+            server_join_arguments(r#"{"arguments":{"game":["--quickPlayMultiplayer"]}}"#, &server),
+            vec!["--quickPlayMultiplayer", "play.example.org:25570"]
+        );
+        assert_eq!(
+            server_join_arguments(r#"{"minecraftArguments":"--username x"}"#, &server),
+            vec!["--server", "play.example.org", "--port", "25570"]
+        );
     }
 }

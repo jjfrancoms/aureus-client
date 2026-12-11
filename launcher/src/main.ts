@@ -24,16 +24,19 @@ type DownloadMetrics = { downloadedBytes: number; totalBytes: number; bytesPerSe
 type SystemTelemetry = { processCpuPercent: number; processMemoryMb: number; gpuName: string; onBattery: boolean; thermalState: string };
 type ModImpactReport = { modCount: number; totalSizeMb: number; likelyVisualCost: string[]; largeFiles: string[]; recommendation: string };
 type ManagedInstance = { id: string; name: string; minecraftVersion: string; memoryMb: number; resolutionWidth: number; resolutionHeight: number; javaPath: string | null; jvmArgs: string[]; profile: string; createdAt: number };
+type SavedServer = { id: string; name: string; address: string };
+type ServerStatus = { online: boolean; latencyMs: number | null; version: string; playersOnline: number; playersMax: number; motd: string; favicon: string | null; error: string | null };
 type JavaPreset = { id: string; label: string; memoryMb: number; jvmArgs: string[]; description: string };
 type LogFile = { id: string; label: string; kind: string; modified: number; size: number };
 type LogContent = { id: string; label: string; text: string; truncated: boolean; size: number };
-type ViewName = "home" | "instances" | "performance" | "skins" | "account" | "settings";
+type ViewName = "home" | "instances" | "servers" | "performance" | "skins" | "account" | "settings";
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const all = <T extends HTMLElement>(selector: string) => [...document.querySelectorAll<T>(selector)];
 const pageCopy: Record<ViewName, [string, string]> = {
   home: ["Inicio", "Prepara Minecraft para jugar con Aureus."],
   instances: ["Instancias", "Administra Aureus y su instalación de Minecraft."],
+  servers: ["Servidores", "Comprueba tus servidores y entra directo."],
   performance: ["Rendimiento", "Prioriza fluidez, equilibrio o calidad visual."],
   skins: ["Skins", "Importa y previsualiza apariencias para Minecraft."],
   account: ["Cuenta", "Gestiona Microsoft, la licencia y el acceso sin conexión."],
@@ -51,6 +54,7 @@ let launchRequestInProgress = false;
 let gameLaunchInProgress = false;
 let backgroundObjectUrl: string | null = null;
 let skinObjectUrl: string | null = null;
+let pendingServer: SavedServer | null = null;
 
 async function installPendingUpdate() {
   if (!pendingUpdate || updateInProgress) return;
@@ -324,6 +328,7 @@ async function requestMinecraftLaunch() {
   }
   launchRequestInProgress = true;
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
+  let dialogOpened = false;
   try {
     try {
       minecraftSession = await invoke<MinecraftSession | null>("ensure_active_session");
@@ -355,11 +360,18 @@ async function requestMinecraftLaunch() {
     el("#confirm-memory").textContent = `${Math.round((activeInstance?.memoryMb ?? Number(localStorage.getItem("aureus.memory") ?? "5") * 1024) / 1024)} GB`;
   el("#confirm-profile").textContent = activeInstance?.profile ?? localStorage.getItem("aureus.profile") ?? "Personalizado";
     el("#confirm-content").textContent = el("#version-compatibility").textContent ?? "Preparado";
+    el("#confirm-server-row").hidden = !pendingServer;
+    el("#confirm-server").textContent = pendingServer ? `${pendingServer.name} · ${pendingServer.address}` : "—";
+    // Cualquier cierre (Cancelar, Escape o Iniciar) consume el servidor
+    // pendiente; playMinecraft lo lee antes de cerrar el diálogo.
+    dialog.addEventListener("close", () => { pendingServer = null; }, { once: true });
     dialog.showModal();
+    dialogOpened = true;
   } catch (error) {
     showNotice(`No se pudo preparar el inicio: ${String(error)}`, "error");
     showToast("No se pudo iniciar Minecraft.", "error");
   } finally {
+    if (!dialogOpened) pendingServer = null;
     launchRequestInProgress = false;
     all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
     void refreshRuntime();
@@ -371,13 +383,15 @@ async function playMinecraft() {
   gameLaunchInProgress = true;
   const confirmButton = el<HTMLButtonElement>("#confirm-launch");
   confirmButton.disabled = true;
+  const server = pendingServer?.address ?? null;
+  pendingServer = null;
   el<HTMLDialogElement>("#launch-confirmation").close();
   showNotice("Iniciando Minecraft directamente con Fabric…");
   el("#launch-progress").hidden = false;
   el<HTMLButtonElement>("#cancel-launch").hidden = false;
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
   try {
-    const result = await invoke<string>("launch_selected_minecraft");
+    const result = await invoke<string>("launch_selected_minecraft", { server });
     showNotice(result, "success");
   } catch (error) {
     showNotice(String(error), "error");
@@ -563,6 +577,71 @@ async function saveJavaSettings() {
     showJavaSettings();
     javaFeedback(`Java guardado: ${memoryMb / 1024} GB y ${activeInstance.jvmArgs.length} argumentos.`);
   } catch (error) { javaFeedback(String(error), "error"); }
+}
+
+async function pingServerRow(server: SavedServer, row: HTMLElement) {
+  const state = row.querySelector<HTMLElement>(".server-state")!;
+  const motd = row.querySelector<HTMLElement>(".server-motd")!;
+  const icon = row.querySelector<HTMLElement>(".server-icon")!;
+  state.textContent = "Comprobando…";
+  delete row.dataset.online;
+  try {
+    const status = await invoke<ServerStatus>("ping_server", { address: server.address });
+    row.dataset.online = String(status.online);
+    if (!status.online) {
+      state.textContent = status.error ?? "Sin respuesta";
+      motd.textContent = "";
+      return;
+    }
+    state.textContent = `${status.latencyMs ?? "?"} ms · ${status.playersOnline}/${status.playersMax} jugadores · ${status.version}`;
+    motd.textContent = status.motd;
+    if (status.favicon?.startsWith("data:image/png;base64,")) {
+      const image = Object.assign(document.createElement("img"), { src: status.favicon, alt: "" });
+      image.className = "server-icon";
+      icon.replaceWith(image);
+    }
+  } catch (error) {
+    row.dataset.online = "false";
+    state.textContent = String(error);
+  }
+}
+
+async function refreshServers(ping = true) {
+  const list = el("#server-list");
+  try {
+    const servers = await invoke<SavedServer[]>("list_servers");
+    if (!servers.length) {
+      list.replaceChildren(Object.assign(document.createElement("p"), { className: "muted-copy", textContent: "Todavía no añadiste servidores." }));
+      return;
+    }
+    list.replaceChildren(...servers.map(server => {
+      const row = document.createElement("div"); row.className = "server-entry";
+      const icon = Object.assign(document.createElement("div"), { className: "server-icon", textContent: server.name.slice(0, 1).toUpperCase() });
+      const copy = document.createElement("div");
+      const name = Object.assign(document.createElement("strong"), { textContent: server.name });
+      const address = Object.assign(document.createElement("small"), { textContent: server.address });
+      const motd = Object.assign(document.createElement("small"), { className: "server-motd" });
+      const state = Object.assign(document.createElement("small"), { className: "server-state", textContent: "Sin comprobar" });
+      copy.append(name, address, motd, state);
+      const actions = document.createElement("div"); actions.className = "actions";
+      const refreshButton = Object.assign(document.createElement("button"), { className: "secondary", textContent: "Ping" });
+      refreshButton.addEventListener("click", () => void pingServerRow(server, row));
+      const join = Object.assign(document.createElement("button"), { className: "primary", textContent: "Jugar" });
+      join.addEventListener("click", () => { pendingServer = server; void requestMinecraftLaunch(); });
+      const remove = Object.assign(document.createElement("button"), { className: "secondary danger-action", textContent: "Quitar" });
+      remove.addEventListener("click", async () => {
+        if (!window.confirm(`¿Quitar ${server.name} de la lista?`)) return;
+        try { await invoke("remove_server", { id: server.id }); await refreshServers(false); }
+        catch (error) { showNotice(String(error), "error"); }
+      });
+      actions.append(refreshButton, join, remove);
+      row.append(icon, copy, actions);
+      if (ping) void pingServerRow(server, row);
+      return row;
+    }));
+  } catch (error) {
+    list.textContent = `No se pudo leer la lista: ${String(error)}`;
+  }
 }
 
 async function refreshLogList(preferred?: string) {
@@ -866,6 +945,21 @@ window.addEventListener("DOMContentLoaded", async () => {
       }
     } catch (error) { panel.textContent = String(error); }
   });
+  el<HTMLFormElement>("#server-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const name = el<HTMLInputElement>("#server-name");
+    const address = el<HTMLInputElement>("#server-address");
+    try {
+      const saved = await invoke<SavedServer>("save_server", { name: name.value, address: address.value });
+      name.value = ""; address.value = "";
+      el("#server-feedback").textContent = `${saved.name} añadido.`;
+      await refreshServers();
+    } catch (error) {
+      el("#server-feedback").textContent = String(error);
+    }
+  });
+  el("#ping-all-servers").addEventListener("click", () => void refreshServers());
+  void refreshServers();
   el("#save-java").addEventListener("click", saveJavaSettings);
   void loadJavaPresets();
   el("#refresh-logs").addEventListener("click", () => void refreshLogList(el<HTMLSelectElement>("#log-file").value));
