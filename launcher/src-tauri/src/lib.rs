@@ -20,6 +20,7 @@ use tauri::{Emitter, Manager, State};
 pub mod content;
 pub mod java_settings;
 pub mod logs;
+pub mod modes;
 pub mod professional;
 pub mod servers;
 pub mod version_manager;
@@ -1830,6 +1831,9 @@ pub fn run() {
             servers::save_server,
             servers::remove_server,
             servers::ping_server,
+            modes::list_game_modes,
+            modes::save_game_mode,
+            modes::apply_game_mode,
             professional::managed_instances,
             professional::upsert_managed_instance,
             professional::duplicate_managed_instance,

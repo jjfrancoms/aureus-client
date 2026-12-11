@@ -26,6 +26,7 @@ type ModImpactReport = { modCount: number; totalSizeMb: number; likelyVisualCost
 type ManagedInstance = { id: string; name: string; minecraftVersion: string; memoryMb: number; resolutionWidth: number; resolutionHeight: number; javaPath: string | null; jvmArgs: string[]; profile: string; createdAt: number };
 type SavedServer = { id: string; name: string; address: string };
 type ServerStatus = { online: boolean; latencyMs: number | null; version: string; playersOnline: number; playersMax: number; motd: string; favicon: string | null; error: string | null };
+type GameMode = { id: string; label: string; description: string; customized: boolean; keybindCount: number; active: boolean };
 type JavaPreset = { id: string; label: string; memoryMb: number; jvmArgs: string[]; description: string };
 type LogFile = { id: string; label: string; kind: string; modified: number; size: number };
 type LogContent = { id: string; label: string; text: string; truncated: boolean; size: number };
@@ -653,6 +654,44 @@ async function refreshServers(ping = true) {
   }
 }
 
+async function gameIsRunning() {
+  const runtime = await invoke<RuntimeStatus>("runtime_status").catch(() => null);
+  if (runtime?.running) showToast("Cierra Minecraft antes de cambiar el modo de juego.", "error");
+  return Boolean(runtime?.running);
+}
+
+async function refreshGameModes() {
+  const list = el("#game-mode-list");
+  try {
+    const modes = await invoke<GameMode[]>("list_game_modes", { instanceId: selectedInstanceId });
+    list.replaceChildren(...modes.map(mode => {
+      const row = document.createElement("div"); row.className = "content-entry";
+      const copy = document.createElement("div");
+      const title = Object.assign(document.createElement("strong"), { textContent: mode.active ? `${mode.label} · activo` : mode.label });
+      const detail = Object.assign(document.createElement("small"), { textContent: mode.customized ? `Personalizado · ${mode.keybindCount} keybinds` : mode.description });
+      copy.append(title, detail);
+      const actions = document.createElement("div"); actions.className = "account-actions";
+      const use = Object.assign(document.createElement("button"), { className: mode.active ? "secondary" : "primary", textContent: "Usar" });
+      use.addEventListener("click", async () => {
+        if (await gameIsRunning()) return;
+        try { showNotice(await invoke<string>("apply_game_mode", { instanceId: selectedInstanceId, mode: mode.id }), "success"); await refreshGameModes(); }
+        catch (error) { showNotice(String(error), "error"); }
+      });
+      const save = Object.assign(document.createElement("button"), { className: "secondary", textContent: "Guardar actual" });
+      save.addEventListener("click", async () => {
+        if (await gameIsRunning()) return;
+        if (mode.customized && !window.confirm(`¿Reemplazar lo guardado en ${mode.label} con el HUD y keybinds actuales?`)) return;
+        try { showNotice(await invoke<string>("save_game_mode", { instanceId: selectedInstanceId, mode: mode.id }), "success"); await refreshGameModes(); }
+        catch (error) { showNotice(String(error), "error"); }
+      });
+      actions.append(use, save);
+      row.append(copy, actions); return row;
+    }));
+  } catch (error) {
+    list.textContent = `No se pudieron leer los modos: ${String(error)}`;
+  }
+}
+
 async function refreshLogList(preferred?: string) {
   const selector = el<HTMLSelectElement>("#log-file");
   try {
@@ -789,6 +828,7 @@ async function refreshManagedInstances(preferred?: string) {
   selectedInstanceId = selector.value || selectedMinecraftVersion;
   activeInstance = instances.find(instance => instance.id === selectedInstanceId) ?? null;
   showJavaSettings();
+  void refreshGameModes();
   void refreshLogList();
   if (activeInstance) {
     el("#instance-name").textContent = activeInstance.name;

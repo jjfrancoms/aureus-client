@@ -65,6 +65,11 @@
         </details>
         <article id="content-manager" class="panel content-manager" hidden><div class="panel-title"><div><span class="panel-kicker">CONTENIDO INSTALADO</span><h3>Mods, recursos, shaders y datapacks</h3></div><button id="close-content" class="secondary">Cerrar</button></div><div class="content-search"><input id="mod-search" type="search" placeholder="Buscar mods compatibles en Modrinth" /><button id="search-mods" class="secondary">Buscar</button></div><div id="mod-search-results" class="content-list" hidden></div><div id="content-list" class="content-list"><p class="muted-copy">Preparando inventario…</p></div></article>
         <article id="recovery-result" class="panel recovery-result" hidden></article>
+        <article class="panel game-modes">
+          <div class="panel-title"><div><span class="panel-kicker">MODOS DE JUEGO</span><h3>HUD y keybinds por modo</h3></div></div>
+          <p class="muted-copy">Usar aplica el HUD y los keybinds del modo a esta instancia. Guardar actual copia lo que configuraste dentro del juego para volver a usarlo después.</p>
+          <div id="game-mode-list" class="content-list"><p class="muted-copy">Cargando modos…</p></div>
+        </article>
         <article id="log-viewer" class="panel log-viewer">
           <div class="panel-title"><div><span class="panel-kicker">REGISTROS</span><h3>Registros y cierres</h3></div><div class="actions"><select id="log-file" aria-label="Registro a mostrar"><option value="">Sin registros</option></select><button id="refresh-logs" class="secondary">Actualizar</button><button id="copy-log" class="primary" disabled>Copiar</button></div></div>
           <p id="log-meta" class="muted-copy">Los tokens de sesión y tu carpeta personal se ocultan antes de mostrar o copiar.</p>
