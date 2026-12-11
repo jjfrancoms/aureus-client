@@ -14,7 +14,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            package-args: -- --target universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - os: windows-latest
+            package-args: ""
+            rust-targets: ""
+          - os: ubuntu-22.04
+            package-args: ""
+            rust-targets: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +44,13 @@ jobs:
           cache: npm
           cache-dependency-path: launcher/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev patchelf xdg-utils
       - name: Install launcher dependencies
         run: npm ci
         working-directory: launcher
@@ -48,5 +64,5 @@ jobs:
         run: cargo test --lib
         working-directory: launcher/src-tauri
       - name: Verify unsigned desktop package
-        run: npm run tauri:build:local
+        run: npm run tauri:build:local ${{ matrix.package-args }}
         working-directory: launcher

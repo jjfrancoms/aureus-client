@@ -30,6 +30,32 @@ El inicio de sesión usa el flujo oficial de Microsoft con Authorization Code + 
 
 Toda descarga que hace el launcher se verifica antes de escribirse en disco: SHA-1 para los archivos oficiales de Minecraft, SHA-512 (o SHA-1 si es el único publicado) para los mods de Modrinth y SHA-256 para el runtime de Java. Si el origen no publica un hash, Aureus no instala el archivo. Los recursos integrados en la compilación, como Fabric Installer, están fijados por SHA-256 en `launcher/scripts/prepare-embedded-assets.mjs`.
 
+## Instalación
+
+Descarga el instalador de tu sistema desde [GitHub Releases](https://github.com/jjfrancoms/aureus-client/releases). Los instaladores todavía no tienen firma de código del sistema operativo, por eso Windows y macOS muestran un aviso la primera vez. Descarga Aureus solo desde esa página.
+
+### Windows 10 y 11
+
+1. Descarga el archivo `.msi` o el instalador `-setup.exe`.
+2. Ábrelo. Si aparece "Windows protegió su PC" (SmartScreen), pulsa **Más información** y luego **Ejecutar de todos modos**.
+3. Sigue el asistente. Las actualizaciones posteriores se instalan desde el launcher.
+
+### macOS (Intel y Apple Silicon)
+
+1. Descarga el archivo `.dmg`. Es un paquete universal: funciona en Mac con Intel y con Apple Silicon (M1 o posterior).
+2. Abre el `.dmg` y arrastra **Aureus Launcher** a **Aplicaciones**.
+3. La primera vez, macOS dice que no puede verificar al desarrollador. Haz clic derecho (o Control + clic) sobre la app en Aplicaciones y elige **Abrir**, y luego **Abrir** otra vez. En macOS 15 o posterior, si no aparece esa opción, ve a **Ajustes del Sistema → Privacidad y seguridad** y pulsa **Abrir igualmente** junto al aviso de Aureus.
+
+### Linux (x86_64)
+
+- **AppImage** (cualquier distribución): descárgalo, dale permiso de ejecución con `chmod +x Aureus*.AppImage` y ábrelo. Es el formato recomendado porque recibe las actualizaciones automáticas.
+- **Debian, Ubuntu y derivadas**: `sudo apt install ./Aureus*.deb`.
+- **Fedora y derivadas**: `sudo dnf install ./Aureus*.rpm`; en openSUSE, `sudo zypper install ./Aureus*.rpm`.
+
+Linux no pide firma de código. El launcher necesita WebKitGTK 4.1, que ya viene en las distribuciones de escritorio recientes; el `.deb` y el `.rpm` lo instalan como dependencia. Para guardar la sesión de Microsoft se usa el llavero del sistema (Secret Service, por ejemplo GNOME Keyring o KWallet).
+
+Aunque el launcher se instale bien, todavía no se puede jugar: falta que Mojang apruebe el inicio de sesión (ver "Estado de autenticación").
+
 ## Juego limpio
 
 Aureus no incluye autoclicker, aim assist, reach, velocity, triggerbot, automatización de inventario, modificación maliciosa de paquetes ni evasión de anticheat. Cada usuario debe respetar las reglas del servidor en el que juegue.
@@ -72,7 +98,7 @@ procedencia de compilación y responsables de revisión y aprobación.
 
 Las versiones oficiales se publican exclusivamente en [GitHub Releases](https://github.com/jjfrancoms/aureus-client/releases). Los instaladores de Windows y macOS no tienen todavía firma de código del sistema operativo: la firma de los instaladores de Windows con [SignPath](https://signpath.org/) todavía está pendiente, así que Windows SmartScreen y macOS Gatekeeper pueden mostrar una advertencia al instalar. Las actualizaciones automáticas sí están firmadas con la clave del updater de Tauri y el launcher verifica esa firma antes de instalarlas.
 
-Cada versión se construye desde una etiqueta pública `v*` mediante [`.github/workflows/package.yml`](.github/workflows/package.yml). El flujo compila el mod, instala dependencias desde los archivos de bloqueo, prepara los recursos integrados y genera por separado los paquetes de Windows y macOS. La publicación solo se hace visible cuando ambos trabajos terminan correctamente.
+Cada versión se construye desde una etiqueta pública `v*` mediante [`.github/workflows/package.yml`](.github/workflows/package.yml). El flujo compila el mod, instala dependencias desde los archivos de bloqueo, prepara los recursos integrados y genera por separado los paquetes de Windows, macOS (universal) y Linux. La publicación solo se hace visible cuando los tres trabajos terminan correctamente.
 
 ### Verificación y reproducibilidad
 

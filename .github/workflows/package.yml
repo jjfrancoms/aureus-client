@@ -14,10 +14,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Un solo paquete universal (Intel + Apple Silicon) para macOS.
           - os: macos-latest
             artifact: macOS
+            args: --target universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
           - os: windows-latest
             artifact: Windows
+            args: ""
+            rust-targets: ""
+          # AppImage, .deb y .rpm. ubuntu-22.04 mantiene una glibc antigua
+          # para que el AppImage funcione en más distribuciones.
+          - os: ubuntu-22.04
+            artifact: Linux
+            args: ""
+            rust-targets: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +49,13 @@ jobs:
           cache: npm
           cache-dependency-path: launcher/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev patchelf xdg-utils
       - run: npm ci
         working-directory: launcher
       - run: npm run prepare-assets
@@ -54,28 +72,33 @@ jobs:
           tagName: v__VERSION__
           releaseName: Aureus v__VERSION__
           releaseBody: |
-            Descarga gratuita de Aureus para macOS y Windows. Incluye actualización automática firmada.
+            Descarga gratuita de Aureus para Windows, macOS (Intel y Apple Silicon) y Linux. Incluye actualización automática firmada. Las instrucciones de instalación están en el README.
 
             Installers are not yet signed with an operating-system code signing certificate, so Windows SmartScreen or macOS Gatekeeper may warn on install. Automatic updates are signed with the Tauri updater key and verified before installation. Builds are produced from the public tagged source by this repository's GitHub Actions workflow.
           releaseDraft: true
           prerelease: false
+          args: ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
         with:
           name: Aureus-${{ matrix.artifact }}
           path: |
-            launcher/src-tauri/target/release/bundle/**/*.dmg
-            launcher/src-tauri/target/release/bundle/**/*.app
-            launcher/src-tauri/target/release/bundle/**/*.msi
-            launcher/src-tauri/target/release/bundle/**/*.exe
-            launcher/src-tauri/target/release/bundle/**/*.sig
-            launcher/src-tauri/target/release/bundle/**/latest.json
+            launcher/src-tauri/target/**/release/bundle/**/*.dmg
+            launcher/src-tauri/target/**/release/bundle/**/*.app
+            launcher/src-tauri/target/**/release/bundle/**/*.app.tar.gz
+            launcher/src-tauri/target/**/release/bundle/**/*.msi
+            launcher/src-tauri/target/**/release/bundle/**/*.exe
+            launcher/src-tauri/target/**/release/bundle/**/*.AppImage
+            launcher/src-tauri/target/**/release/bundle/**/*.deb
+            launcher/src-tauri/target/**/release/bundle/**/*.rpm
+            launcher/src-tauri/target/**/release/bundle/**/*.sig
+            launcher/src-tauri/target/**/release/bundle/**/latest.json
           if-no-files-found: error
 
   publish:
     needs: package
     runs-on: ubuntu-latest
     steps:
-      - name: Publicar solo cuando macOS y Windows estén completos
+      - name: Publicar solo cuando Windows, macOS y Linux estén completos
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
