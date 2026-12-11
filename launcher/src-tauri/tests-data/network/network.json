@@ -27,9 +27,9 @@
       "address": "lobby.example.net:25570",
       "minecraft": "1.21.11",
       "manifest": {
-        "url": "https://github.com/jjfrancoms/aureus-client/releases/download/network/server-lobby-5d37c29b2127.json",
-        "size": 1703,
-        "sha512": "5d37c29b2127e4012c9aceb54869c6953e7bf7d9b2550882b3a9943bcaa1ba18b1224a17fdf3b632846beee141aa50383ef70904c0583e12a65ca7e1951db729"
+        "url": "https://github.com/jjfrancoms/aureus-client/releases/download/network/server-lobby-ca15ddb0cb56.json",
+        "size": 1771,
+        "sha512": "ca15ddb0cb565ad173ec931dd8c6866a3d25985635ec25cad84dafb282ef6d9164c8b8fe99eb0943b6b03f6b14624fb418fba2907b3e26b1b775804e01613700"
       },
       "branding": {
         "accent": "#3fb68b",

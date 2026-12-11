@@ -1255,3 +1255,8 @@ body.sidebar-collapsed .quick-accounts { display:none; }
   .network-server { grid-template-columns: 44px minmax(0, 1fr); }
   .network-server > .primary { grid-column: 1 / -1; }
 }
+
+/* Modo red: los jugadores ven solo los servidores del owner */
+body:not(.has-network) .network-only { display: none; }
+body.network-mode .advanced-only { display: none !important; }
+.network-prefetch-status { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }

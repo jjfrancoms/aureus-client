@@ -36,7 +36,7 @@ type LogContent = { id: string; label: string; text: string; truncated: boolean;
 type NewsItem = { title: string; body: string; date: string };
 type NetworkServer = { id: string; instanceId: string; name: string; description: string; address: string; minecraft: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; fileCount: number; synced: boolean };
 type NetworkOverview = { configured: boolean; fromCache: boolean; error: string | null; name: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; servers: NetworkServer[] };
-type NetworkSyncResult = { instanceId: string; name: string; address: string; minecraft: string; downloaded: number; unchanged: number; removed: number; disabled: string[] };
+type NetworkSyncResult = { instanceId: string; name: string; address: string; minecraft: string; downloaded: number; unchanged: number; removed: number; disabled: string[]; memoryMb: number; memoryWarning: string | null };
 type ViewName = "home" | "instances" | "servers" | "performance" | "skins" | "account" | "settings";
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -65,6 +65,7 @@ let skinObjectUrl: string | null = null;
 let pendingServer: SavedServer | null = null;
 let network: NetworkOverview | null = null;
 let networkSyncInProgress = false;
+let networkPrefetch: Promise<unknown> | null = null;
 
 async function installPendingUpdate() {
   if (!pendingUpdate || updateInProgress) return;
@@ -437,6 +438,30 @@ function networkCard(server: NetworkServer) {
   return card;
 }
 
+function applyNetworkMode() {
+  const configured = Boolean(network?.configured);
+  document.body.classList.toggle("has-network", configured);
+  document.body.classList.toggle("network-mode", configured && localStorage.getItem("aureus.advancedTools") !== "true");
+}
+
+// Al abrir el launcher deja listo el servidor elegido en segundo plano, así
+// Jugar solo tiene que comprobar los archivos.
+function prefetchNetworkServer() {
+  const server = networkModeActive() ? preferredNetworkServer() : null;
+  if (!server || network?.fromCache || localStorage.getItem("aureus.networkPrefetch") === "false") return;
+  const status = document.querySelector<HTMLElement>("#network-prefetch-status");
+  if (status) status.textContent = `Preparando ${server.name} en segundo plano…`;
+  networkPrefetch = invoke<NetworkSyncResult>("sync_network_server", { id: server.id, quiet: true })
+    .then(result => {
+      if (status) status.textContent = `${result.name} está listo para jugar.`;
+      if (result.memoryWarning) showNotice(result.memoryWarning, "error");
+    })
+    .catch(error => {
+      if (status) status.textContent = `Se preparará al pulsar Jugar (${String(error)}).`;
+    })
+    .finally(() => { networkPrefetch = null; });
+}
+
 function renderNetwork(overview: NetworkOverview) {
   for (const id of ["#network-home", "#network-servers"]) {
     const panel = el(id);
@@ -458,7 +483,10 @@ function renderNetwork(overview: NetworkOverview) {
       list.className = "network-server-list";
       list.append(...overview.servers.map(networkCard));
       content.push(list);
-      if (id === "#network-home" && overview.news.length) content.push(newsList(overview.news));
+      if (id === "#network-home") {
+        content.push(Object.assign(document.createElement("small"), { id: "network-prefetch-status", className: "network-prefetch-status" }));
+        if (overview.news.length) content.push(newsList(overview.news));
+      }
     }
     panel.replaceChildren(...content);
   }
@@ -472,7 +500,9 @@ async function refreshNetwork() {
   } catch (error) {
     console.warn("No se pudo cargar la red de servidores", error);
   }
+  applyNetworkMode();
   updateNetworkStage();
+  if (network?.configured && !network.error) prefetchNetworkServer();
 }
 
 async function playNetworkServer(server: NetworkServer) {
@@ -490,6 +520,10 @@ async function playNetworkServer(server: NetworkServer) {
     return;
   }
   networkSyncInProgress = true;
+  if (networkPrefetch) {
+    showNotice(`Terminando de preparar ${server.name}…`);
+    await networkPrefetch;
+  }
   localStorage.setItem("aureus.networkServer", server.id);
   localStorage.setItem("aureus.mode", "network");
   switchView("home");
@@ -507,7 +541,8 @@ async function playNetworkServer(server: NetworkServer) {
       result.removed ? `${result.removed} retirados` : "",
       result.disabled.length ? `${result.disabled.length} mods tuyos apartados en mods-desactivados` : "",
     ].filter(Boolean);
-    showNotice(`${result.name} está al día${changes.length ? `: ${changes.join(", ")}` : ""}.`, "success");
+    if (result.memoryWarning) showNotice(result.memoryWarning, "error");
+    else showNotice(`${result.name} está al día${changes.length ? `: ${changes.join(", ")}` : ""}. Memoria: ${(result.memoryMb / 1024).toFixed(1)} GB.`, "success");
     pendingServer = { id: server.id, name: result.name, address: result.address };
     ready = true;
   } catch (error) {
@@ -1370,6 +1405,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   el("#delete-instance").addEventListener("click", async () => { if (!selectedInstanceId || !window.confirm(`¿Eliminar ${selectedInstanceId} y sus archivos?`)) return; try { await invoke("delete_managed_instance", { id:selectedInstanceId, deleteFiles:true }); await invoke("select_version", { version:selectedMinecraftVersion }); selectedInstanceId = selectedMinecraftVersion; await refreshManagedInstances(); showNotice("Instancia eliminada.", "success"); } catch (error) { showNotice(String(error), "error"); } });
   el("#logout-account").addEventListener("click", async () => { try { showNotice(await invoke<string>("logout_minecraft_account"), "success"); minecraftSession = null; el(".account strong").textContent = "Sin sesión"; el(".account small").textContent = "Cuenta Microsoft"; el(".avatar").textContent = "?"; await refreshAccounts(); } catch (error) { showNotice(String(error), "error"); } });
   void refreshAccounts();
+  void listen<LaunchProgress>("network-prefetch", event => {
+    const status = document.querySelector<HTMLElement>("#network-prefetch-status");
+    if (status && networkPrefetch) status.textContent = `En segundo plano · ${event.payload.percent}% · ${event.payload.detail}`;
+  }).catch(error => console.warn("No se pudo escuchar la preparación en segundo plano", error));
   void listen<LaunchProgress>("launch-progress", event => {
     const progress = event.payload;
     el("#launch-progress").hidden = false;
@@ -1542,6 +1581,16 @@ window.addEventListener("DOMContentLoaded", async () => {
   compact.addEventListener("change", () => {
     document.body.classList.toggle("compact", compact.checked);
     localStorage.setItem("aureus.compact", String(compact.checked));
+  });
+
+  const prefetchToggle = el<HTMLInputElement>("#network-prefetch");
+  prefetchToggle.checked = localStorage.getItem("aureus.networkPrefetch") !== "false";
+  prefetchToggle.addEventListener("change", () => localStorage.setItem("aureus.networkPrefetch", String(prefetchToggle.checked)));
+  const advancedToggle = el<HTMLInputElement>("#advanced-tools");
+  advancedToggle.checked = localStorage.getItem("aureus.advancedTools") === "true";
+  advancedToggle.addEventListener("change", () => {
+    localStorage.setItem("aureus.advancedTools", String(advancedToggle.checked));
+    applyNetworkMode();
   });
 
   const savedView = (localStorage.getItem("aureus.view") as ViewName | null) ?? "home";

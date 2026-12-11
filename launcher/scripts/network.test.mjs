@@ -65,6 +65,7 @@ test("genera un índice firmado con la cadena de hashes completa", async () => {
       ["mods/propio.jar", "always"],
       ["mods/sodium-0.7.0.jar", "always"],
     ]);
+    assert.deepEqual(manifest.memory, { recommendedMb: 6144, minimumMb: 4096 });
     const local = manifest.files.find(file => file.path === "mods/propio.jar");
     assert.equal(local.sha512, sha512(Buffer.from("local mod bytes")));
   } finally {

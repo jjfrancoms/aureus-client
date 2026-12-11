@@ -72,6 +72,19 @@ export function validateManagedPath(path) {
   return path;
 }
 
+// Memoria que el owner recomienda para su modpack. El launcher nunca usa más
+// de la mitad de la RAM del equipo del jugador.
+function validateMemory(memory, where) {
+  if (memory === undefined || memory === null) return null;
+  const recommendedMb = Number(memory.recommendedMb);
+  const minimumMb = Number(memory.minimumMb ?? recommendedMb);
+  const valid = value => Number.isInteger(value) && value >= 1024 && value <= 32768;
+  if (!valid(recommendedMb) || !valid(minimumMb) || minimumMb > recommendedMb) {
+    fail(`${where}: "memory" necesita recommendedMb y minimumMb entre 1024 y 32768, con el mínimo menor o igual al recomendado`);
+  }
+  return { recommendedMb, minimumMb };
+}
+
 function validateNews(news, where) {
   if (news === undefined) return [];
   if (!Array.isArray(news) || news.length > MAX_NEWS) fail(`${where}: "news" debe ser una lista de hasta ${MAX_NEWS} noticias`);
@@ -223,6 +236,7 @@ async function readServer(sourceDir, id) {
     description: String(raw.description ?? "").trim().slice(0, 240),
     includeAureusMod: raw.includeAureusMod !== false,
     exclusiveMods: raw.exclusiveMods !== false,
+    memory: validateMemory(raw.memory, id),
     modrinth: raw.modrinth ?? [],
     branding: raw.branding ?? {},
     news: validateNews(raw.news, id),
@@ -263,6 +277,7 @@ export async function buildNetwork({ sourceDir, outDir, baseUrl, privateKeyPem, 
       loader: server.loader,
       includeAureusMod: server.includeAureusMod,
       exclusiveMods: server.exclusiveMods,
+      memory: server.memory,
       files,
     };
     const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);

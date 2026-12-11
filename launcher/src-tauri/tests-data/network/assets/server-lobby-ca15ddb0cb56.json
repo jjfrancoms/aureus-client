@@ -8,6 +8,10 @@
   },
   "includeAureusMod": true,
   "exclusiveMods": true,
+  "memory": {
+    "recommendedMb": 6144,
+    "minimumMb": 4096
+  },
   "files": [
     {
       "path": "config/opciones.properties",

@@ -4,6 +4,7 @@
   "address": "play.miservidor.net",
   "minecraft": "1.21.11",
   "loader": { "type": "fabric", "version": "0.19.3" },
+  "memory": { "recommendedMb": 6144, "minimumMb": 4096 },
   "includeAureusMod": true,
   "exclusiveMods": true,
   "modrinth": [

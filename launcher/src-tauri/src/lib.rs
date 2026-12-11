@@ -913,6 +913,47 @@ struct NetworkSyncResult {
     unchanged: usize,
     removed: usize,
     disabled: Vec<String>,
+    memory_mb: u32,
+    memory_warning: Option<String>,
+}
+
+/// Solo una sincronización a la vez: la de segundo plano y la de Jugar
+/// escriben en la misma carpeta.
+static NETWORK_SYNC_BUSY: AtomicBool = AtomicBool::new(false);
+
+struct NetworkSyncGuard;
+
+impl NetworkSyncGuard {
+    fn acquire() -> Result<Self, String> {
+        NETWORK_SYNC_BUSY
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .map(|_| Self)
+            .map_err(|_| "Ya se está actualizando un servidor; espera a que termine".to_string())
+    }
+}
+
+impl Drop for NetworkSyncGuard {
+    fn drop(&mut self) {
+        NETWORK_SYNC_BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
+fn emit_sync(
+    app: &tauri::AppHandle,
+    quiet: bool,
+    percent: u8,
+    stage: &'static str,
+    detail: impl Into<String>,
+) {
+    let event = if quiet { "network-prefetch" } else { "launch-progress" };
+    let _ = app.emit(
+        event,
+        LaunchProgress {
+            percent,
+            stage,
+            detail: detail.into(),
+        },
+    );
 }
 
 /// Prepara (si hace falta) Minecraft, Java y Fabric para un servidor de la red
@@ -922,12 +963,19 @@ async fn sync_network_server(
     app: tauri::AppHandle,
     runtime: State<'_, RuntimeState>,
     id: String,
+    quiet: Option<bool>,
 ) -> Result<NetworkSyncResult, String> {
+    // quiet: preparación en segundo plano al abrir el launcher. No muestra
+    // el progreso de inicio ni cambia la instancia seleccionada.
+    let quiet = quiet.unwrap_or(false);
+    let _guard = NetworkSyncGuard::acquire()?;
     runtime.cancel_requested.store(false, Ordering::SeqCst);
-    version_manager::reset_download_metrics();
+    if !quiet {
+        version_manager::reset_download_metrics();
+    }
     let config = network::NetworkConfig::embedded()?;
     let client = network::http_client(&config)?;
-    emit_launch(&app, 4, "Red", "Comprobando la lista firmada de servidores");
+    emit_sync(&app, quiet, 4, "Red", "Comprobando la lista firmada de servidores");
     let loaded = network::load_index(&config, &client).await?;
     let entry = loaded
         .index
@@ -969,12 +1017,12 @@ async fn sync_network_server(
             .user_agent(concat!("Aureus-Launcher/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|error| error.to_string())?;
-        emit_launch(&app, 10, "Minecraft", format!("Preparando Minecraft {version}"));
+        emit_sync(&app, quiet, 10, "Minecraft", format!("Preparando Minecraft {version}"));
         let installed =
             version_manager::install_official_version(&version, &minecraft, &official).await?;
         ensure_not_cancelled(&runtime)?;
         let launch_meta = version_manager::read_launch_metadata(&installed.version_json)?;
-        emit_launch(&app, 22, "Java", format!("Preparando Java {}", launch_meta.java_major));
+        emit_sync(&app, quiet, 22, "Java", format!("Preparando Java {}", launch_meta.java_major));
         let java_path = version_manager::ensure_java_runtime(
             launch_meta.java_major,
             &aureus_data_directory()?.join("runtimes"),
@@ -982,7 +1030,7 @@ async fn sync_network_server(
         )
         .await?;
         ensure_not_cancelled(&runtime)?;
-        emit_launch(&app, 28, "Fabric", format!("Instalando Fabric Loader {loader}"));
+        emit_sync(&app, quiet, 28, "Fabric", format!("Instalando Fabric Loader {loader}"));
         let output = run_fabric_installer(&java_path, &minecraft, &version, &loader)?;
         if !output.status.success() {
             return Err(format!(
@@ -1010,12 +1058,14 @@ async fn sync_network_server(
     let server_name = entry.name.clone();
     let progress = move |done: usize, total: usize, path: &str| {
         let percent = if total == 0 { 90 } else { 35 + (done * 55 / total) as u8 };
-        let detail = if path.is_empty() {
+        let detail = if total == 0 {
             format!("{server_name}: archivos verificados")
+        } else if path.is_empty() {
+            format!("{server_name}: descargando {total} archivos")
         } else {
-            format!("{server_name}: {} de {total} · {path}", done + 1)
+            format!("{server_name}: {done} de {total} · {path}")
         };
-        emit_launch(&progress_app, percent, "Mods", detail);
+        emit_sync(&progress_app, quiet, percent, "Mods", detail);
     };
     let outcome = network::apply_plan(
         &client,
@@ -1040,10 +1090,18 @@ async fn sync_network_server(
     )
     .map_err(|error| error.to_string())?;
     let java_path = descriptor["javaPath"].as_str().map(str::to_string);
-    professional::register_named_instance(&instance_id, &entry.name, &version, java_path)?;
-    fs::write(selected_instance_path()?, &instance_id).map_err(|error| error.to_string())?;
-    fs::write(selected_version_path()?, &version).map_err(|error| error.to_string())?;
-    emit_launch(&app, 95, "Listo", format!("{} está al día", entry.name));
+    let (memory_mb, memory_warning) = professional::register_named_instance(
+        &instance_id,
+        &entry.name,
+        &version,
+        java_path,
+        manifest.memory.as_ref(),
+    )?;
+    if !quiet {
+        fs::write(selected_instance_path()?, &instance_id).map_err(|error| error.to_string())?;
+        fs::write(selected_version_path()?, &version).map_err(|error| error.to_string())?;
+    }
+    emit_sync(&app, quiet, 95, "Listo", format!("{} está al día", entry.name));
     Ok(NetworkSyncResult {
         instance_id,
         name: entry.name,
@@ -1053,6 +1111,8 @@ async fn sync_network_server(
         unchanged: outcome.unchanged,
         removed: outcome.removed,
         disabled: outcome.disabled,
+        memory_mb,
+        memory_warning,
     })
 }
 

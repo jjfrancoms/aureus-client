@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 
 pub const SCHEMA: u32 = 1;
@@ -41,6 +41,7 @@ const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_FILES: usize = 2000;
 const MAX_SERVERS: usize = 50;
 const MAX_NEWS: usize = 20;
+const PARALLEL_DOWNLOADS: usize = 6;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -185,6 +186,14 @@ pub struct ManifestFile {
     pub source: String,
 }
 
+/// Memoria que el owner recomienda para su modpack.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryHint {
+    pub recommended_mb: u32,
+    pub minimum_mb: u32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerManifest {
@@ -196,6 +205,8 @@ pub struct ServerManifest {
     pub include_aureus_mod: bool,
     #[serde(default = "default_true")]
     pub exclusive_mods: bool,
+    #[serde(default)]
+    pub memory: Option<MemoryHint>,
     pub files: Vec<ManifestFile>,
 }
 
@@ -411,6 +422,15 @@ pub fn validate_manifest(
     if manifest.loader.kind != "fabric" || !valid_version_text(&manifest.loader.version, &['+']) {
         return Err(format!("{}: loader no admitido", entry.name));
     }
+    if let Some(memory) = &manifest.memory {
+        let valid = |value: u32| (1024..=32768).contains(&value);
+        if !valid(memory.recommended_mb)
+            || !valid(memory.minimum_mb)
+            || memory.minimum_mb > memory.recommended_mb
+        {
+            return Err(format!("{}: memoria recomendada no válida", entry.name));
+        }
+    }
     if manifest.files.len() > MAX_FILES {
         return Err(format!("{}: demasiados archivos", entry.name));
     }
@@ -523,6 +543,30 @@ fn matches_expected(path: &Path, expected: &str, previous: Option<&ManagedFile>)
     sha512_file(path).is_ok_and(|actual| actual == expected)
 }
 
+/// Elige la RAM de la instancia: la recomendada por el owner para una
+/// instancia nueva, o sube al mínimo si el jugador tenía menos. Nunca pasa de
+/// la mitad de la memoria del equipo, igual que los presets de Java.
+pub fn choose_memory(
+    current: Option<u32>,
+    hint: &MemoryHint,
+    system_mb: u64,
+) -> (u32, Option<String>) {
+    let cap = ((system_mb / 2).min(u64::from(u32::MAX)) as u32).max(2048);
+    let target = match current {
+        None => hint.recommended_mb.min(cap),
+        Some(value) if value < hint.minimum_mb => hint.minimum_mb.min(cap),
+        Some(value) => value,
+    };
+    let warning = (cap < hint.minimum_mb).then(|| {
+        format!(
+            "Este servidor pide al menos {:.1} GB de RAM para Minecraft y tu equipo solo permite {:.1} GB; puede cerrarse o ir lento",
+            f64::from(hint.minimum_mb) / 1024.0,
+            f64::from(cap) / 1024.0
+        )
+    });
+    (target, warning)
+}
+
 pub fn plan_sync(
     root: &Path,
     manifest: &ServerManifest,
@@ -615,6 +659,33 @@ fn write_state(root: &Path, state: &ManagedState) -> Result<(), String> {
     fs::rename(temporary, path).map_err(|error| error.to_string())
 }
 
+async fn download_one(
+    client: &reqwest::Client,
+    root: &Path,
+    file: &ManifestFile,
+    cancel: &AtomicBool,
+    done: &AtomicUsize,
+    total: usize,
+    progress: &(dyn Fn(usize, usize, &str) + Send + Sync),
+) -> Result<(), String> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err("Sincronización cancelada; se reanudará en el próximo intento".into());
+    }
+    let destination = root.join(managed_path(&file.path)?);
+    let expected = ExpectedHash::sha512(&file.sha512)?;
+    // Una descarga parcial de una versión anterior falla el hash y se
+    // descarta; el segundo intento empieza desde cero.
+    if version_manager::verified_download(client, &file.url, &expected, &destination)
+        .await
+        .is_err()
+    {
+        version_manager::verified_download(client, &file.url, &expected, &destination).await?;
+    }
+    let finished = done.fetch_add(1, Ordering::SeqCst) + 1;
+    progress(finished, total, &file.path);
+    Ok(())
+}
+
 /// Aplica un plan ya calculado. Descarga primero (con reanudación y hash
 /// obligatorio) y solo cuando todo llegó bien retira lo que el owner quitó, así
 /// un corte de red nunca deja la instancia a medias sin poder volver a entrar.
@@ -628,23 +699,22 @@ pub async fn apply_plan(
     progress: &(dyn Fn(usize, usize, &str) + Send + Sync),
 ) -> Result<SyncOutcome, String> {
     let total = plan.download.len();
-    for (position, file) in plan.download.iter().enumerate() {
-        if cancel.load(Ordering::SeqCst) {
-            return Err("Sincronización cancelada; se reanudará en el próximo intento".into());
-        }
-        progress(position, total, &file.path);
-        let destination = root.join(managed_path(&file.path)?);
-        let expected = ExpectedHash::sha512(&file.sha512)?;
-        // Una descarga parcial de una versión anterior falla el hash y se
-        // descarta; el segundo intento empieza desde cero.
-        if version_manager::verified_download(client, &file.url, &expected, &destination)
-            .await
-            .is_err()
-        {
-            version_manager::verified_download(client, &file.url, &expected, &destination).await?;
-        }
+    progress(0, total, "");
+    let done = AtomicUsize::new(0);
+    // Varias descargas a la vez: la primera instalación de un modpack grande
+    // tarda mucho menos que bajando los archivos de uno en uno.
+    let downloads: Vec<_> = plan
+        .download
+        .iter()
+        .map(|file| download_one(client, root, file, cancel, &done, total, progress))
+        .collect();
+    let results: Vec<Result<(), String>> = futures_util::stream::iter(downloads)
+        .buffer_unordered(PARALLEL_DOWNLOADS)
+        .collect()
+        .await;
+    if let Some(error) = results.into_iter().find_map(Result::err) {
+        return Err(error);
     }
-    progress(total, total, "");
     let previous = read_state(root);
     let mut removed = 0;
     for path in &plan.retire {
@@ -943,7 +1013,7 @@ mod tests {
     const FIXTURE_INDEX: &[u8] = include_bytes!("../tests-data/network/network.json");
     const FIXTURE_SIGNATURE: &str = include_str!("../tests-data/network/network.json.sig");
     const FIXTURE_MANIFEST: &[u8] =
-        include_bytes!("../tests-data/network/assets/server-lobby-5d37c29b2127.json");
+        include_bytes!("../tests-data/network/assets/server-lobby-ca15ddb0cb56.json");
 
     fn test_config() -> NetworkConfig {
         NetworkConfig {
@@ -979,6 +1049,13 @@ mod tests {
         assert_eq!(index.servers[0].address, "lobby.example.net:25570");
         let manifest = parse_manifest(&config, &index.servers[0], FIXTURE_MANIFEST).unwrap();
         assert_eq!(manifest.files.len(), 4);
+        assert_eq!(
+            manifest.memory,
+            Some(MemoryHint {
+                recommended_mb: 6144,
+                minimum_mb: 4096
+            })
+        );
         assert!(manifest
             .files
             .iter()
@@ -1019,6 +1096,21 @@ mod tests {
     }
 
     #[test]
+    fn memory_follows_the_owner_without_taking_more_than_half_the_ram() {
+        let hint = MemoryHint {
+            recommended_mb: 6144,
+            minimum_mb: 4096,
+        };
+        assert_eq!(choose_memory(None, &hint, 32768), (6144, None));
+        assert_eq!(choose_memory(None, &hint, 8192).0, 4096);
+        assert_eq!(choose_memory(Some(3072), &hint, 32768).0, 4096);
+        assert_eq!(choose_memory(Some(8192), &hint, 32768).0, 8192);
+        let (memory, warning) = choose_memory(None, &hint, 4096);
+        assert_eq!(memory, 2048);
+        assert!(warning.is_some());
+    }
+
+    #[test]
     fn older_index_is_refused() {
         assert!(accept_sequence(None, 5).is_ok());
         assert!(accept_sequence(Some(5), 5).is_ok());
@@ -1056,6 +1148,7 @@ mod tests {
             },
             include_aureus_mod: true,
             exclusive_mods: true,
+            memory: None,
             files,
         }
     }

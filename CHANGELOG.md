@@ -6,6 +6,9 @@
 - Personalización del launcher desde la red: nombre, color, logo, fondo y noticias.
 - Action `Publish server network` y generador `npm run network:build` que resuelven Modrinth, calculan hashes y firman.
 - Las instancias de servidores no aceptan instalar ni desactivar mods a mano.
+- RAM recomendada por servidor, que nunca supera la mitad de la memoria del equipo y avisa si no alcanza.
+- Descargas de la red en paralelo y preparación en segundo plano al abrir el launcher.
+- Modo red: con una red configurada se ocultan las herramientas generales; Ajustes → Herramientas avanzadas las muestra.
 
 ## 0.4.0
 

@@ -237,16 +237,37 @@ pub fn register_named_instance(
     name: &str,
     version: &str,
     java_path: Option<String>,
-) -> Result<(), String> {
-    let existing = read_instances()?
-        .into_iter()
-        .find(|item| item.id == id)
-        .map(|item| ManagedInstance {
-            name: name.into(),
-            minecraft_version: version.into(),
-            ..item
-        });
-    register_instance(existing, id, name, version, java_path)
+    memory: Option<&crate::network::MemoryHint>,
+) -> Result<(u32, Option<String>), String> {
+    let existing = read_instances()?.into_iter().find(|item| item.id == id);
+    let current_memory = existing.as_ref().map(|item| item.memory_mb);
+    let (memory_mb, warning) = match memory {
+        Some(hint) => crate::network::choose_memory(current_memory, hint, detect_memory_mb()),
+        None => (current_memory.unwrap_or(5120), None),
+    };
+    let existing = existing.map(|item| ManagedInstance {
+        name: name.into(),
+        minecraft_version: version.into(),
+        memory_mb,
+        ..item
+    });
+    let instance = existing.unwrap_or(ManagedInstance {
+        id: id.into(),
+        name: name.into(),
+        minecraft_version: version.into(),
+        memory_mb,
+        resolution_width: 1280,
+        resolution_height: 720,
+        java_path: None,
+        jvm_args: vec!["-XX:+UseG1GC".into(), "-XX:+ParallelRefProcEnabled".into()],
+        profile: "CUSTOM".into(),
+        created_at: now(),
+    });
+    let saved = upsert_managed_instance(ManagedInstance {
+        java_path,
+        ..instance
+    })?;
+    Ok((saved.memory_mb, warning))
 }
 
 fn register_instance(
@@ -1203,7 +1224,7 @@ pub fn analyze_mod_impact(instance_id: String) -> Result<ModImpactReport, String
     })
 }
 
-fn detect_memory_mb() -> u64 {
+pub(crate) fn detect_memory_mb() -> u64 {
     #[cfg(target_os = "macos")]
     {
         if let Ok(out) = std::process::Command::new("sysctl")

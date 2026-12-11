@@ -67,6 +67,7 @@ network/network.json                     ├─► calcula SHA-512 y tamaño de 
    | `minecraft` | Versión de Minecraft, por ejemplo `1.21.11` |
    | `loader.version` | Versión de Fabric Loader |
    | `modrinth` | Mods de Modrinth: `{ "project": "sodium", "version": "latest" }` o una versión exacta. Las dependencias obligatorias se añaden solas |
+   | `memory` | RAM para tu modpack: `{ "recommendedMb": 6144, "minimumMb": 4096 }`. Aureus usa la recomendada en una instancia nueva, sube al mínimo a quien tenga menos y nunca pasa de la mitad de la RAM del equipo; si no alcanza, avisa al jugador |
    | `includeAureusMod` | `true` para incluir el mod de Aureus (HUD y optimización) en 1.21.11 |
    | `exclusiveMods` | `true` (recomendado): los `.jar` que el jugador añada por su cuenta se apartan a `mods-desactivados`, nunca se borran |
    | `branding` | `accent` (color `#rrggbb`), `logo` y `background` del servidor |
@@ -96,6 +97,11 @@ de los jugadores en la siguiente sincronización.
 
 ## Qué ve el jugador
 
+- Al abrir Aureus, tu servidor se prepara en segundo plano (varias descargas a la vez), así
+  que al pulsar PLAY normalmente solo comprueba los archivos. Se puede apagar en Ajustes.
+- Con la red configurada, Aureus oculta lo que no necesita un jugador de tu red: catálogo
+  de versiones, buscador de Modrinth, importar/exportar instancias, servidores propios y
+  mods experimentales. **Ajustes → Herramientas avanzadas** los vuelve a mostrar.
 - En **Inicio**, el botón PLAY entra al último servidor de la red que eligió (o al
   primero), después de comprobar y actualizar sus archivos.
 - En **Inicio** y **Servidores** aparecen tus servidores con logo, estado en línea y
