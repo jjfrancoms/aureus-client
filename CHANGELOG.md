@@ -10,6 +10,14 @@
 - Gestor de mods por versión con dependencias, manifiesto propio y preservación de contenido manual.
 - Recomendaciones por RAM, CPU, GPU y batería; telemetría y benchmark A/B.
 - Verificación de integridad, limpieza segura, política de firma y CI para Windows/macOS.
+- Hash obligatorio en toda descarga y Fabric Installer fijado por SHA-256.
+- Visor de registros y cierres con copia en un clic.
+- Ajustes de Java con presets y argumentos JVM validados (los perfiles importados ya no pueden ejecutar programas).
+- Varias cuentas Microsoft con cambio rápido y renovación de sesión.
+- Lista de servidores con ping y entrada directa.
+- Resource packs y shaders se activan de verdad desde el launcher.
+- Modos de juego Bedwars, UHC y práctica con HUD y keybinds propios.
+- Discord Rich Presence opcional y comparación de FPS antes/después.
 
 ## 0.3.9
 

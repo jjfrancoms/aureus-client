@@ -12,7 +12,13 @@ Aureus es un mod cliente de código abierto para Minecraft Java 1.21.11 y un lau
 - Descargas reanudables con hash obligatorio, manifiestos, backups, rollback, reparación y modo seguro.
 - Instancias aisladas, perfiles portátiles y preservación de mods instalados manualmente.
 - Launcher Tauri compartido para Windows y macOS con actualizaciones verificadas por la firma del updater de Tauri.
-- Inicio de sesión Microsoft con Authorization Code + PKCE y callback local.
+- Inicio de sesión Microsoft con Authorization Code + PKCE y callback local; varias cuentas guardadas con cambio rápido y renovación automática.
+- Visor de registros y cierres por instancia con copia en un clic (oculta tokens y la carpeta personal).
+- Ajustes de Java por instancia: RAM, argumentos JVM validados y presets baja, media y alta.
+- Lista de servidores con ping y entrada directa.
+- Activar y desactivar mods, resource packs y shaders desde el launcher.
+- Modos de juego Bedwars, UHC y práctica con su propio HUD y keybinds.
+- Discord Rich Presence opcional y comparación de FPS antes y después de un cambio.
 
 ## Estado de autenticación
 
