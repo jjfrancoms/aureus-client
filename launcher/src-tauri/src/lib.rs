@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
+pub mod benchmarks;
 pub mod content;
 pub mod discord;
 pub mod java_settings;
@@ -1845,6 +1846,10 @@ pub fn run() {
             servers::ping_server,
             discord::discord_status,
             discord::save_discord_settings,
+            benchmarks::list_benchmarks,
+            benchmarks::record_benchmark,
+            benchmarks::compare_benchmarks,
+            benchmarks::delete_benchmark,
             modes::list_game_modes,
             modes::save_game_mode,
             modes::apply_game_mode,

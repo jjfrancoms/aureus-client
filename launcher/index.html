@@ -117,7 +117,21 @@
         <article class="panel settings-row"><div><span class="panel-kicker">BENCHMARK REAL</span><h3>FPS, 1% low y memoria durante el juego</h3><p id="benchmark-summary">Juega al menos 20 segundos para crear una medición.</p></div><button id="read-benchmark" class="secondary">Ver resultado</button></article>
         <article class="panel settings-row"><div><span class="panel-kicker">SISTEMA EN VIVO</span><h3>Consumo y estado térmico</h3><p id="telemetry-summary">Esperando datos del sistema…</p></div><span class="state-pill">Actualización cada 3 s</span></article>
         <article class="panel settings-row"><div><span class="panel-kicker">IMPACTO DE MODS</span><h3>Carga estimada de la instancia</h3><p id="mod-impact-summary">Compara tamaño, cantidad y componentes visuales con métricas reales.</p></div><button id="analyze-mod-impact" class="secondary">Analizar</button></article>
-        <article class="panel settings-row"><div><span class="panel-kicker">COMPARACIÓN A/B</span><h3>Comparar configuraciones</h3><p id="benchmark-comparison">Guarda una medición como referencia y compárala después de cambiar mods o perfil.</p></div><div class="actions"><button id="save-baseline" class="secondary">Guardar referencia</button><button id="compare-benchmark" class="secondary">Comparar</button></div></article>
+        <article class="panel benchmark-ab">
+          <div class="panel-title"><div><span class="panel-kicker">ANTES Y DESPUÉS</span><h3>Comparar mediciones de FPS</h3></div></div>
+          <p class="muted-copy">Juega 30 s o más y guarda la medición. Cambia mods, Java o modo, vuelve al mismo lugar, juega otra vez, guarda y compara.</p>
+          <form id="benchmark-form" class="server-form-row">
+            <div class="library-select"><label for="benchmark-label">Nombre de la medición</label><input id="benchmark-label" maxlength="48" placeholder="Antes de quitar shaders" /></div>
+            <div></div>
+            <button id="save-baseline" class="primary" type="submit">Guardar medición</button>
+          </form>
+          <div class="benchmark-pickers">
+            <div class="library-select"><label for="benchmark-before">Antes</label><select id="benchmark-before"></select></div>
+            <div class="library-select"><label for="benchmark-after">Después</label><select id="benchmark-after"></select></div>
+            <button id="compare-benchmark" class="secondary">Comparar</button>
+          </div>
+          <div id="benchmark-comparison" class="benchmark-result muted-copy">Guarda al menos dos mediciones para compararlas.</div>
+        </article>
         <article class="panel performance-bundle"><div><span class="panel-kicker">STACK VERIFICADO · 1.21.11</span><h3>Optimización adicional</h3><p>Debugify y FPSFlow se incluyen en la preparación normal. Los experimentales permanecen apagados hasta que los autorices.</p></div><div class="experimental-mods"><label><input id="enable-bura" type="checkbox" /> Bura · chunks/FPS (alpha)</label><label><input id="enable-rhenium" type="checkbox" /> Rhenium · granjas/entidades</label><button id="apply-performance-mods" class="secondary">Aplicar selección</button></div></article>
       </section>
 

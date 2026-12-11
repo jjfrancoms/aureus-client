@@ -28,6 +28,8 @@ type SavedServer = { id: string; name: string; address: string };
 type ServerStatus = { online: boolean; latencyMs: number | null; version: string; playersOnline: number; playersMax: number; motd: string; favicon: string | null; error: string | null };
 type GameMode = { id: string; label: string; description: string; customized: boolean; keybindCount: number; active: boolean };
 type DiscordStatus = { available: boolean; enabled: boolean; showServer: boolean };
+type BenchmarkEntry = { id: string; label: string; measuredAt: number; averageFps: number; onePercentLow: number; memoryUsedMb: number; samples: number; memoryMb: number; enabledMods: number; mode: string | null; profile: string };
+type BenchmarkComparison = { fpsDelta: number; fpsPercent: number; lowDelta: number; lowPercent: number; memoryDelta: number; verdict: string; warnings: string[]; changes: string[] };
 type JavaPreset = { id: string; label: string; memoryMb: number; jvmArgs: string[]; description: string };
 type LogFile = { id: string; label: string; kind: string; modified: number; size: number };
 type LogContent = { id: string; label: string; text: string; truncated: boolean; size: number };
@@ -712,6 +714,47 @@ async function setupDiscordSettings() {
   server.addEventListener("change", save);
 }
 
+async function refreshBenchmarks() {
+  try {
+    const entries = await invoke<BenchmarkEntry[]>("list_benchmarks", { instanceId: selectedInstanceId });
+    const options = () => entries.map(entry => Object.assign(document.createElement("option"), {
+      value: entry.id,
+      textContent: `${entry.label} · ${entry.averageFps} FPS · 1% low ${entry.onePercentLow} · ${new Date(entry.measuredAt).toLocaleString()}`,
+    }));
+    el<HTMLSelectElement>("#benchmark-before").replaceChildren(...options());
+    el<HTMLSelectElement>("#benchmark-after").replaceChildren(...options());
+    if (entries.length >= 2) {
+      el<HTMLSelectElement>("#benchmark-before").value = entries[entries.length - 2].id;
+      el<HTMLSelectElement>("#benchmark-after").value = entries[entries.length - 1].id;
+    }
+    el<HTMLButtonElement>("#compare-benchmark").disabled = entries.length < 2;
+  } catch (error) { console.warn("No se pudieron leer las mediciones", error); }
+}
+
+function signed(value: number, suffix = "") {
+  return `${value >= 0 ? "+" : ""}${value}${suffix}`;
+}
+
+async function compareBenchmarks() {
+  const output = el("#benchmark-comparison");
+  try {
+    const result = await invoke<BenchmarkComparison>("compare_benchmarks", {
+      instanceId: selectedInstanceId,
+      beforeId: el<HTMLSelectElement>("#benchmark-before").value,
+      afterId: el<HTMLSelectElement>("#benchmark-after").value,
+    });
+    const title = Object.assign(document.createElement("strong"), { textContent: result.verdict });
+    const numbers = Object.assign(document.createElement("p"), {
+      textContent: `${signed(result.fpsDelta)} FPS (${signed(result.fpsPercent, " %")}) · 1% low ${signed(result.lowDelta)} (${signed(result.lowPercent, " %")}) · RAM ${signed(result.memoryDelta, " MB")}`,
+    });
+    const changes = document.createElement("ul");
+    changes.append(...(result.changes.length ? result.changes : ["No cambió la RAM, Java, los mods activos, el modo ni el perfil"]).map(text => Object.assign(document.createElement("li"), { textContent: text })));
+    const warnings = document.createElement("ul");
+    warnings.append(...result.warnings.map(text => Object.assign(document.createElement("li"), { textContent: text })));
+    output.replaceChildren(title, numbers, changes, warnings);
+  } catch (error) { output.textContent = String(error); }
+}
+
 async function refreshLogList(preferred?: string) {
   const selector = el<HTMLSelectElement>("#log-file");
   try {
@@ -849,6 +892,7 @@ async function refreshManagedInstances(preferred?: string) {
   activeInstance = instances.find(instance => instance.id === selectedInstanceId) ?? null;
   showJavaSettings();
   void refreshGameModes();
+  void refreshBenchmarks();
   void refreshLogList();
   if (activeInstance) {
     el("#instance-name").textContent = activeInstance.name;
@@ -1031,6 +1075,16 @@ window.addEventListener("DOMContentLoaded", async () => {
   el("#ping-all-servers").addEventListener("click", () => void refreshServers());
   void refreshServers();
   void setupDiscordSettings();
+  el<HTMLFormElement>("#benchmark-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      const entry = await invoke<BenchmarkEntry>("record_benchmark", { instanceId: selectedInstanceId, label: el<HTMLInputElement>("#benchmark-label").value });
+      el<HTMLInputElement>("#benchmark-label").value = "";
+      showNotice(`Medición guardada: ${entry.averageFps} FPS, 1% low ${entry.onePercentLow}.`, "success");
+      await refreshBenchmarks();
+    } catch (error) { showNotice(String(error), "error"); }
+  });
+  el("#compare-benchmark").addEventListener("click", compareBenchmarks);
   el("#save-java").addEventListener("click", saveJavaSettings);
   void loadJavaPresets();
   el("#refresh-logs").addEventListener("click", () => void refreshLogList(el<HTMLSelectElement>("#log-file").value));
@@ -1060,28 +1114,6 @@ window.addEventListener("DOMContentLoaded", async () => {
     try { const report = await invoke<ModImpactReport>("analyze_mod_impact", { instanceId: selectedInstanceId });
       el("#mod-impact-summary").textContent = `${report.modCount} mods · ${report.totalSizeMb.toFixed(1)} MB · ${report.recommendation}`; }
     catch (error) { showNotice(`No se pudo analizar: ${String(error)}`, "error"); }
-  });
-  el("#save-baseline").addEventListener("click", async () => {
-    try {
-      const report = await invoke<BenchmarkReport>("read_benchmark", { instanceId: selectedInstanceId });
-      if (!report.available) return showNotice(report.recommendation, "neutral");
-      localStorage.setItem(`aureus.baseline.${selectedInstanceId}`, JSON.stringify(report));
-      el("#benchmark-comparison").textContent = `Referencia: ${report.averageFps} FPS · 1% low ${report.onePercentLow} · ${report.memoryUsedMb} MB`;
-      showNotice("Referencia A guardada. Cambia la configuración, juega y luego compara.", "success");
-    } catch (error) { showNotice(String(error), "error"); }
-  });
-  el("#compare-benchmark").addEventListener("click", async () => {
-    const stored = localStorage.getItem(`aureus.baseline.${selectedInstanceId}`);
-    if (!stored) return showNotice("Primero guarda una referencia A.", "neutral");
-    try {
-      const before = JSON.parse(stored) as BenchmarkReport;
-      const after = await invoke<BenchmarkReport>("read_benchmark", { instanceId: selectedInstanceId });
-      if (!after.available) return showNotice(after.recommendation, "neutral");
-      const fps = after.averageFps - before.averageFps;
-      const low = after.onePercentLow - before.onePercentLow;
-      const ram = after.memoryUsedMb - before.memoryUsedMb;
-      el("#benchmark-comparison").textContent = `Resultado B: ${fps >= 0 ? "+" : ""}${fps} FPS · ${low >= 0 ? "+" : ""}${low} en 1% low · ${ram >= 0 ? "+" : ""}${ram} MB`;
-    } catch (error) { showNotice(String(error), "error"); }
   });
   el("#apply-performance-mods").addEventListener("click", async () => {
     const projects = [el<HTMLInputElement>("#enable-bura").checked && "bura", el<HTMLInputElement>("#enable-rhenium").checked && "rhenium-mod"].filter(Boolean) as string[];

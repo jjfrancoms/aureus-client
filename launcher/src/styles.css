@@ -1225,3 +1225,10 @@ body.sidebar-collapsed .quick-accounts { display:none; }
 .server-entry[data-online="true"] .server-state { color:#9be08f; }
 .server-entry[data-online="false"] .server-state { color:#ff8a80; }
 @media (max-width: 760px) { .server-form-row { grid-template-columns:1fr; } }
+
+/* Benchmark antes/después */
+.benchmark-pickers { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:12px; align-items:end; margin-top:14px; }
+.benchmark-result { margin-top:14px; }
+.benchmark-result strong { display:block; font-size:15px; color:#f2f3f1; margin-bottom:6px; }
+.benchmark-result ul { margin:6px 0 0; padding-left:18px; }
+@media (max-width: 760px) { .benchmark-pickers { grid-template-columns:1fr; } }
