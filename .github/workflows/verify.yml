@@ -38,6 +38,9 @@ jobs:
       - name: Install launcher dependencies
         run: npm ci
         working-directory: launcher
+      - name: Prepare embedded assets
+        run: npm run prepare-assets
+        working-directory: launcher
       - name: Verify launcher frontend
         run: npm run build
         working-directory: launcher

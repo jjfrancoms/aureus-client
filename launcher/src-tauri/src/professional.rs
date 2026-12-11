@@ -157,6 +157,8 @@ fn instance_root(id: &str) -> Result<PathBuf, String> {
 }
 fn validate_id(id: &str) -> Result<(), String> {
     if id.is_empty()
+        || id.len() > 64
+        || id.starts_with('.')
         || !id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
@@ -1357,6 +1359,9 @@ mod tests {
         assert!(validate_id("../../minecraft").is_err());
         assert!(validate_id("folder/name").is_err());
         assert!(validate_id("").is_err());
+        assert!(validate_id(".").is_err());
+        assert!(validate_id("..").is_err());
+        assert!(validate_id(".hidden").is_err());
     }
 
     #[test]
