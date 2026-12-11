@@ -3,10 +3,9 @@
 ## Current status
 
 Aureus installers are not signed with an operating-system code signing
-certificate (Windows Authenticode or Apple Developer ID). The application to
-the SignPath Foundation program was not approved, so Windows SmartScreen and
-macOS Gatekeeper may warn when installing. If a signing provider approves the
-project in the future, only release artifacts built from a public `v*` tag by
+certificate (Windows Authenticode or Apple Developer ID). Windows signing through
+[SignPath](https://signpath.org/) is still pending, so Windows SmartScreen and
+macOS Gatekeeper may warn when installing. Once signing is in place, only release artifacts built from a public `v*` tag by
 the repository's GitHub Actions workflow will be eligible for signing.
 
 Tauri updater artifacts are independently signed with the updater key stored
