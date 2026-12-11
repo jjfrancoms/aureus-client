@@ -13,7 +13,7 @@ const assets = [
   {
     name: "fabric-installer-1.1.2.jar",
     url: "https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar",
-    sha256: null,
+    sha256: "61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f",
   },
 ];
 
