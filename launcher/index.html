@@ -14,8 +14,11 @@
       <nav aria-label="Navegación principal">
         <button class="nav-item active" data-view="home"><span>⌂</span>Inicio</button>
         <button class="nav-item" data-view="instances"><span>◇</span>Biblioteca</button>
+        <button class="nav-item" data-view="servers"><span>◎</span>Servidores</button>
+        <button class="nav-item" data-view="performance"><span>◔</span>Rendimiento</button>
         <button class="nav-item" data-view="settings"><span>⚙</span>Ajustes</button>
       </nav>
+      <div id="quick-accounts" class="quick-accounts" role="group" aria-label="Cambiar de cuenta" hidden></div>
       <button id="account-menu" class="account" aria-label="Ver mi cuenta">
         <div class="avatar">?</div>
         <div><strong>Sin sesión</strong><small>Cuenta Microsoft</small></div>
@@ -54,14 +57,37 @@
           <div class="library-select"><label for="managed-instance">Instancia</label><select id="managed-instance"><option value="">Instancia de la versión</option></select><small id="instance-mode">Revisando contenido</small></div>
           <button class="primary install-action">Preparar</button>
         </article>
-        <article class="panel library-summary"><div><span class="panel-kicker">INSTANCIA ACTIVA</span><h3 id="instance-name">Aureus 1.21.11</h3></div><div><span>Ubicación</span><code id="minecraft-path">Buscando…</code></div></article>
+        <article class="panel library-summary"><div><span class="panel-kicker">INSTANCIA ACTIVA</span><h3 id="instance-name">Aureus 1.21.11</h3></div><div><span>Ubicación</span><code id="minecraft-path">Buscando…</code></div><button id="open-content" class="secondary">Mods, packs y shaders</button></article>
         <details class="panel disclosure">
           <summary>Herramientas avanzadas</summary>
           <p>Administración, recuperación y exportación de la instancia.</p>
-          <div class="compact-actions"><button id="refresh-content" class="secondary">Administrar contenido</button><button id="verify-integrity" class="secondary">Verificar</button><button id="duplicate-instance" class="secondary">Duplicar</button><button id="backup-instance" class="secondary">Respaldar</button><button id="restore-instance" class="secondary">Restaurar</button><button id="export-instance" class="secondary">Exportar</button><button id="import-instance" class="secondary">Importar</button><button id="analyze-crash" class="secondary">Analizar cierre</button><button id="delete-instance" class="secondary danger-action">Eliminar</button></div>
+          <div class="compact-actions"><button id="refresh-content" class="secondary">Mods, packs y shaders</button><button id="verify-integrity" class="secondary">Verificar</button><button id="duplicate-instance" class="secondary">Duplicar</button><button id="backup-instance" class="secondary">Respaldar</button><button id="restore-instance" class="secondary">Restaurar</button><button id="export-instance" class="secondary">Exportar</button><button id="import-instance" class="secondary">Importar</button><button id="analyze-crash" class="secondary">Analizar cierre</button><button id="delete-instance" class="secondary danger-action">Eliminar</button></div>
         </details>
         <article id="content-manager" class="panel content-manager" hidden><div class="panel-title"><div><span class="panel-kicker">CONTENIDO INSTALADO</span><h3>Mods, recursos, shaders y datapacks</h3></div><button id="close-content" class="secondary">Cerrar</button></div><div class="content-search"><input id="mod-search" type="search" placeholder="Buscar mods compatibles en Modrinth" /><button id="search-mods" class="secondary">Buscar</button></div><div id="mod-search-results" class="content-list" hidden></div><div id="content-list" class="content-list"><p class="muted-copy">Preparando inventario…</p></div></article>
         <article id="recovery-result" class="panel recovery-result" hidden></article>
+        <article class="panel game-modes">
+          <div class="panel-title"><div><span class="panel-kicker">MODOS DE JUEGO</span><h3>HUD y keybinds por modo</h3></div></div>
+          <p class="muted-copy">Usar aplica el HUD y los keybinds del modo a esta instancia. Guardar actual copia lo que configuraste dentro del juego para volver a usarlo después.</p>
+          <div id="game-mode-list" class="content-list"><p class="muted-copy">Cargando modos…</p></div>
+        </article>
+        <article id="log-viewer" class="panel log-viewer">
+          <div class="panel-title"><div><span class="panel-kicker">REGISTROS</span><h3>Registros y cierres</h3></div><div class="actions"><select id="log-file" aria-label="Registro a mostrar"><option value="">Sin registros</option></select><button id="refresh-logs" class="secondary">Actualizar</button><button id="copy-log" class="primary" disabled>Copiar</button></div></div>
+          <p id="log-meta" class="muted-copy">Los tokens de sesión y tu carpeta personal se ocultan antes de mostrar o copiar.</p>
+          <pre id="log-output" class="log-output" tabindex="0" aria-label="Contenido del registro"></pre>
+        </article>
+      </section>
+
+      <section class="view" data-view-panel="servers">
+        <div class="library-heading"><div><span class="panel-kicker">SERVIDORES</span><h2>Tus servidores</h2><p>Comprueba si están en línea y entra directo desde Aureus.</p></div><button id="ping-all-servers" class="secondary">Actualizar todos</button></div>
+        <article class="panel server-form">
+          <form id="server-form" class="server-form-row">
+            <div class="library-select"><label for="server-name">Nombre</label><input id="server-name" maxlength="48" placeholder="Mi servidor" /></div>
+            <div class="library-select"><label for="server-address">Dirección</label><input id="server-address" maxlength="260" placeholder="play.ejemplo.net o 1.2.3.4:25565" required /></div>
+            <button class="primary" type="submit">Añadir</button>
+          </form>
+          <small id="server-feedback" class="muted-copy">El ping usa el puerto indicado o 25565. Los servidores que solo publican un registro SRV pueden no responder al ping, pero sí aceptan la entrada directa.</small>
+        </article>
+        <article class="panel"><div id="server-list" class="content-list server-list"><p class="muted-copy">Todavía no añadiste servidores.</p></div></article>
       </section>
 
       <section class="view" data-view-panel="performance">
@@ -79,12 +105,33 @@
             <p>Más memoria no siempre significa más FPS. Para la mayoría de instalaciones, 4–6 GB es suficiente.</p>
           </article>
         </div>
+        <article class="panel java-settings">
+          <div class="panel-title"><div><span class="panel-kicker">JAVA DE LA INSTANCIA</span><h3>Ajustes de Java</h3></div><div id="java-presets" class="actions" role="group" aria-label="Presets de Java"></div></div>
+          <p id="java-preset-info" class="muted-copy">Los presets se calculan con la memoria de este equipo y nunca usan más de la mitad.</p>
+          <label for="jvm-args">Argumentos JVM, uno por línea</label>
+          <textarea id="jvm-args" rows="5" spellcheck="false" placeholder="-XX:+UseG1GC"></textarea>
+          <div class="java-actions"><small id="java-feedback" class="muted-copy">Solo se aceptan opciones de rendimiento (-XX:, -Xss, -Xmn). La RAM se ajusta con el control de memoria.</small><button id="save-java" class="primary">Guardar Java</button></div>
+        </article>
         <article class="panel feature-panel"><div><span class="panel-kicker">INCLUIDO EN EL MOD</span><h3>Herramientas competitivas limpias</h3></div><div class="feature-tags"><span>FPS y frametime</span><span>CPS</span><span>Ping</span><span>Armadura</span><span>Cooldown</span><span>Efectos</span><span>Memoria</span><span>Limitador de partículas</span></div></article>
         <article class="panel settings-row"><div><span class="panel-kicker">PERFIL PORTÁTIL</span><h3>Compartir configuración</h3><p>Exporta rendimiento, memoria, JVM y HUD sin incluir tu cuenta ni mundos.</p></div><div class="actions"><button id="export-profile" class="secondary">Exportar perfil</button><button id="import-profile" class="secondary">Importar perfil</button></div></article>
         <article class="panel settings-row"><div><span class="panel-kicker">BENCHMARK REAL</span><h3>FPS, 1% low y memoria durante el juego</h3><p id="benchmark-summary">Juega al menos 20 segundos para crear una medición.</p></div><button id="read-benchmark" class="secondary">Ver resultado</button></article>
         <article class="panel settings-row"><div><span class="panel-kicker">SISTEMA EN VIVO</span><h3>Consumo y estado térmico</h3><p id="telemetry-summary">Esperando datos del sistema…</p></div><span class="state-pill">Actualización cada 3 s</span></article>
         <article class="panel settings-row"><div><span class="panel-kicker">IMPACTO DE MODS</span><h3>Carga estimada de la instancia</h3><p id="mod-impact-summary">Compara tamaño, cantidad y componentes visuales con métricas reales.</p></div><button id="analyze-mod-impact" class="secondary">Analizar</button></article>
-        <article class="panel settings-row"><div><span class="panel-kicker">COMPARACIÓN A/B</span><h3>Comparar configuraciones</h3><p id="benchmark-comparison">Guarda una medición como referencia y compárala después de cambiar mods o perfil.</p></div><div class="actions"><button id="save-baseline" class="secondary">Guardar referencia</button><button id="compare-benchmark" class="secondary">Comparar</button></div></article>
+        <article class="panel benchmark-ab">
+          <div class="panel-title"><div><span class="panel-kicker">ANTES Y DESPUÉS</span><h3>Comparar mediciones de FPS</h3></div></div>
+          <p class="muted-copy">Juega 30 s o más y guarda la medición. Cambia mods, Java o modo, vuelve al mismo lugar, juega otra vez, guarda y compara.</p>
+          <form id="benchmark-form" class="server-form-row">
+            <div class="library-select"><label for="benchmark-label">Nombre de la medición</label><input id="benchmark-label" maxlength="48" placeholder="Antes de quitar shaders" /></div>
+            <div></div>
+            <button id="save-baseline" class="primary" type="submit">Guardar medición</button>
+          </form>
+          <div class="benchmark-pickers">
+            <div class="library-select"><label for="benchmark-before">Antes</label><select id="benchmark-before"></select></div>
+            <div class="library-select"><label for="benchmark-after">Después</label><select id="benchmark-after"></select></div>
+            <button id="compare-benchmark" class="secondary">Comparar</button>
+          </div>
+          <div id="benchmark-comparison" class="benchmark-result muted-copy">Guarda al menos dos mediciones para compararlas.</div>
+        </article>
         <article class="panel performance-bundle"><div><span class="panel-kicker">STACK VERIFICADO · 1.21.11</span><h3>Optimización adicional</h3><p>Debugify y FPSFlow se incluyen en la preparación normal. Los experimentales permanecen apagados hasta que los autorices.</p></div><div class="experimental-mods"><label><input id="enable-bura" type="checkbox" /> Bura · chunks/FPS (alpha)</label><label><input id="enable-rhenium" type="checkbox" /> Rhenium · granjas/entidades</label><button id="apply-performance-mods" class="secondary">Aplicar selección</button></div></article>
       </section>
 
@@ -101,6 +148,8 @@
         <article class="panel essential-settings">
           <label><span><strong>Actualizaciones automáticas</strong><small>Comprobar al abrir Aureus</small></span><input id="update-check" type="checkbox" checked /></label>
           <label><span><strong>Interfaz compacta</strong><small>Reduce espacios y tamaños</small></span><input id="compact-mode" type="checkbox" /></label>
+          <label><span><strong>Discord Rich Presence</strong><small id="discord-copy">Muestra en Discord que juegas con Aureus, con versión y modo</small></span><input id="discord-enabled" type="checkbox" /></label>
+          <label><span><strong>Mostrar el servidor en Discord</strong><small>Incluye la dirección del servidor en tu actividad</small></span><input id="discord-server" type="checkbox" /></label>
         </article>
         <article class="panel updater-simple"><div><span class="panel-kicker">ACTUALIZACIONES</span><h3 id="updater-title">Aureus está actualizado</h3><p id="updater-status">La comprobación automática está activa.</p><div class="update-progress" id="update-progress" hidden><span id="update-progress-bar"></span></div></div><button id="check-update-now" class="secondary">Comprobar</button></article>
         <details class="panel disclosure">
@@ -118,7 +167,7 @@
         <div class="settings-stack">
           <article class="panel account-hero"><div class="large-avatar">?</div><div><span class="panel-kicker">MICROSOFT</span><h3 id="account-name">Sin sesión iniciada</h3><p id="account-status-copy">Conecta la cuenta que compró Minecraft Java. Aureus nunca recibe ni guarda tu contraseña.</p></div><button class="primary login-action">Iniciar con Microsoft</button></article>
           <article class="panel technical"><span class="panel-kicker">ESTADO DE ACCESO</span><div class="detail-list"><div><span>Microsoft</span><b id="microsoft-state">No conectado</b></div><div><span>Minecraft Java</span><b id="license-state">Sin verificar</b></div></div></article>
-          <article class="panel"><div class="panel-title"><div><span class="panel-kicker">CUENTAS GUARDADAS</span><h3>Cambiar de perfil</h3></div><button id="logout-account" class="secondary">Cerrar sesión</button></div><div id="account-list" class="content-list"><p class="muted-copy">No hay otras cuentas guardadas.</p></div></article>
+          <article class="panel"><div class="panel-title"><div><span class="panel-kicker">CUENTAS GUARDADAS</span><h3>Cambiar de cuenta</h3></div><div class="actions"><button class="secondary login-action-add">Añadir cuenta</button><button id="logout-account" class="secondary">Cerrar sesión</button></div></div><div id="account-list" class="content-list"><p class="muted-copy">No hay otras cuentas guardadas.</p></div></article>
         </div>
       </section>
     </main>
@@ -133,6 +182,7 @@
           <div><span>Memoria</span><b id="confirm-memory">5 GB</b></div>
           <div><span>Perfil</span><b id="confirm-profile">Personalizado</b></div>
           <div><span>Contenido</span><b id="confirm-content">Fabric</b></div>
+          <div id="confirm-server-row" hidden><span>Servidor</span><b id="confirm-server">—</b></div>
         </div>
         <div class="confirmation-actions">
           <button id="configure-before-launch" type="button" class="secondary">Configurar</button>
