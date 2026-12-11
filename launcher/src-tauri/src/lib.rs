@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
+pub mod content;
 pub mod java_settings;
 pub mod logs;
 pub mod professional;
@@ -1099,9 +1100,11 @@ fn ensure_default_resource_pack(minecraft: &std::path::Path) -> Result<(), Strin
     let resourcepacks = minecraft.join("resourcepacks");
     fs::create_dir_all(&resourcepacks).map_err(|error| error.to_string())?;
     let pack = resourcepacks.join(DEFAULT_RESOURCE_PACK_NAME);
-    if !pack.exists() {
-        fs::write(&pack, DEFAULT_RESOURCE_PACK_BYTES).map_err(|error| error.to_string())?;
+    if pack.exists() || resourcepacks.join(format!("{DEFAULT_RESOURCE_PACK_NAME}.disabled")).exists() {
+        // Ya se instaló antes: respeta si el usuario lo desactivó.
+        return Ok(());
     }
+    fs::write(&pack, DEFAULT_RESOURCE_PACK_BYTES).map_err(|error| error.to_string())?;
     let options_path = minecraft.join("options.txt");
     let contents = fs::read_to_string(&options_path).unwrap_or_default();
     let pack_id = format!("file/{DEFAULT_RESOURCE_PACK_NAME}");

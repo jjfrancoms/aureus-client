@@ -515,9 +515,18 @@ async function showInstanceContent() {
     list.replaceChildren(...entries.map(entry => {
       const row = document.createElement("div"); row.className = "content-entry";
       const name = document.createElement("strong"); name.textContent = entry.name;
-      const meta = document.createElement("small"); meta.textContent = `${entry.kind} · ${(entry.size / 1048576).toFixed(1)} MB`;
-      const toggle = document.createElement("button"); toggle.className = "secondary"; toggle.textContent = entry.enabled ? "Desactivar" : "Activar";
-      toggle.addEventListener("click", async () => { await invoke("toggle_instance_content", { instanceId: selectedInstanceId, kind: entry.kind, name: entry.name, enabled: !entry.enabled }); await showInstanceContent(); });
+      const kindLabel: Record<string, string> = { mod: "Mod", resourcepack: "Resource pack", shader: "Shader", datapack: "Datapack" };
+      const meta = document.createElement("small"); meta.textContent = `${kindLabel[entry.kind] ?? entry.kind} · ${entry.enabled ? "activo" : "inactivo"} · ${(entry.size / 1048576).toFixed(1)} MB`;
+      const toggle = document.createElement("button"); toggle.className = entry.enabled ? "secondary" : "primary"; toggle.textContent = entry.enabled ? "Desactivar" : entry.kind === "shader" ? "Usar este shader" : "Activar";
+      toggle.addEventListener("click", async () => {
+        const runtime = await invoke<RuntimeStatus>("runtime_status").catch(() => null);
+        if (runtime?.running) return showToast("Cierra Minecraft antes de cambiar mods, packs o shaders.", "error");
+        toggle.disabled = true;
+        try {
+          await invoke("toggle_instance_content", { instanceId: selectedInstanceId, kind: entry.kind, name: entry.name, enabled: !entry.enabled });
+          await showInstanceContent();
+        } catch (error) { showNotice(`No se pudo cambiar ${entry.name}: ${String(error)}`, "error"); toggle.disabled = false; }
+      });
       row.append(name, meta, toggle); return row;
     }));
   } catch (error) { showNotice(`No se pudo leer el contenido: ${String(error)}`, "error"); }
@@ -915,6 +924,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
 
   el("#refresh-content").addEventListener("click", showInstanceContent);
+  el("#open-content").addEventListener("click", async () => { await showInstanceContent(); el("#content-manager").scrollIntoView({ behavior: "smooth", block: "start" }); });
   el("#close-content").addEventListener("click", () => el("#content-manager").hidden = true);
   el("#search-mods").addEventListener("click", searchMods);
   el("#backup-instance").addEventListener("click", async () => {

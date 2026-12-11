@@ -362,10 +362,17 @@ pub fn list_instance_content(instance_id: String) -> Result<Vec<ContentEntry>, S
         ("shader", "shaderpacks"),
         ("datapack", "datapacks"),
     ] {
-        let root = instance_root(&instance_id)?.join(folder);
+        let instance = instance_root(&instance_id)?;
+        let root = instance.join(folder);
         if !root.exists() {
             continue;
         }
+        let active_packs = crate::content::active_resource_packs(
+            &fs::read_to_string(instance.join("options.txt")).unwrap_or_default(),
+        );
+        let active_shader = crate::content::active_shader(
+            &fs::read_to_string(instance.join("config").join("iris.properties")).unwrap_or_default(),
+        );
         for entry in fs::read_dir(root)
             .map_err(|e| e.to_string())?
             .filter_map(Result::ok)
@@ -375,7 +382,14 @@ pub fn list_instance_content(instance_id: String) -> Result<Vec<ContentEntry>, S
             }
             let bytes = fs::read(entry.path()).map_err(|e| e.to_string())?;
             let raw = entry.file_name().to_string_lossy().into_owned();
-            let enabled = !raw.ends_with(".disabled") && !raw.ends_with(".profile-disabled");
+            let renamed_off = raw.ends_with(".disabled") || raw.ends_with(".profile-disabled");
+            let enabled = match kind {
+                "resourcepack" => {
+                    !renamed_off && active_packs.contains(&crate::content::pack_id(&raw))
+                }
+                "shader" => !renamed_off && active_shader.as_deref() == Some(raw.as_str()),
+                _ => !renamed_off,
+            };
             output.push(ContentEntry {
                 name: raw,
                 kind: kind.into(),
@@ -468,6 +482,25 @@ pub fn verify_instance_integrity(instance_id: String) -> Result<IntegrityReport,
     })
 }
 
+fn rename_without_overwrite(from: &Path, to: &Path) -> Result<(), String> {
+    if from == to {
+        return Ok(());
+    }
+    if to.exists() {
+        return Err(format!(
+            "Ya existe {}; quítalo antes para no sobrescribirlo",
+            to.file_name().unwrap_or_default().to_string_lossy()
+        ));
+    }
+    fs::rename(from, to).map_err(|e| e.to_string())
+}
+
+fn strip_disabled(name: &str) -> &str {
+    name.strip_suffix(".disabled")
+        .or_else(|| name.strip_suffix(".profile-disabled"))
+        .unwrap_or(name)
+}
+
 #[tauri::command]
 pub fn toggle_instance_content(
     instance_id: String,
@@ -475,30 +508,50 @@ pub fn toggle_instance_content(
     name: String,
     enabled: bool,
 ) -> Result<String, String> {
-    if name.contains('/') || name.contains('\\') || name.contains("..") {
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
         return Err("Nombre de archivo no válido".into());
     }
     let root = content_directory(&instance_id, &kind)?;
     let current = root.join(&name);
-    let target = if enabled {
-        root.join(
-            name.strip_suffix(".disabled")
-                .or_else(|| name.strip_suffix(".profile-disabled"))
-                .unwrap_or(&name),
-        )
-    } else if name.ends_with(".disabled") || name.ends_with(".profile-disabled") {
-        current.clone()
-    } else {
-        root.join(format!("{name}.disabled"))
-    };
-    if current != target {
-        fs::rename(current, &target).map_err(|e| e.to_string())?;
+    if !current.is_file() {
+        return Err("Ese archivo ya no existe; actualiza la lista".into());
     }
-    Ok(target
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned())
+    let instance = instance_root(&instance_id)?;
+    match kind.as_str() {
+        "resourcepack" => {
+            // Un pack renombrado por versiones anteriores vuelve a su nombre.
+            let file_name = strip_disabled(&name).to_string();
+            rename_without_overwrite(&current, &root.join(&file_name))?;
+            crate::content::update_text_file(&instance.join("options.txt"), |options| {
+                crate::content::set_resource_pack(options, &file_name, enabled)
+            })?;
+            Ok(file_name)
+        }
+        "shader" => {
+            let file_name = strip_disabled(&name).to_string();
+            rename_without_overwrite(&current, &root.join(&file_name))?;
+            crate::content::update_text_file(
+                &instance.join("config").join("iris.properties"),
+                |properties| crate::content::set_shader(properties, &file_name, enabled),
+            )?;
+            Ok(file_name)
+        }
+        _ => {
+            let target = if enabled {
+                root.join(strip_disabled(&name))
+            } else if name.ends_with(".disabled") || name.ends_with(".profile-disabled") {
+                current.clone()
+            } else {
+                root.join(format!("{name}.disabled"))
+            };
+            rename_without_overwrite(&current, &target)?;
+            Ok(target
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned())
+        }
+    }
 }
 
 #[tauri::command]
