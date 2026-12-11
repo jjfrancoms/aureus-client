@@ -1196,3 +1196,10 @@ textarea:focus {
 .log-viewer select { min-width:220px; max-width:320px; }
 .log-output { margin:12px 0 0; max-height:380px; min-height:120px; overflow:auto; padding:12px 14px; border:1px solid var(--border); border-radius:10px; background:rgba(0,0,0,.32); color:#dfe3dc; font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; }
 .log-output:empty::before { content:"Selecciona un registro para verlo aquí."; color:var(--muted); }
+
+/* Ajustes de Java */
+.java-settings label { display:block; margin:12px 0 6px; font-size:11px; font-weight:700; color:#f2f3f1; }
+.java-settings textarea { width:100%; box-sizing:border-box; resize:vertical; min-height:96px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:rgba(0,0,0,.28); color:#eef0ec; font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.java-settings .actions button[aria-pressed="true"] { border-color:var(--accent); }
+.java-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:10px; }
+.java-actions small[data-tone="error"] { color:#ff8a80; }

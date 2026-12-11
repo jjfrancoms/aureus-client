@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
+pub mod java_settings;
 pub mod logs;
 pub mod professional;
 pub mod version_manager;
@@ -1632,6 +1633,9 @@ pub fn run() {
             professional::export_profile,
             professional::import_profile,
             professional::recommend_hardware_profile,
+            professional::java_presets,
+            professional::apply_java_preset,
+            professional::save_java_settings,
             professional::system_telemetry,
             professional::clean_safe_caches,
             professional::apply_profile_content_policy,

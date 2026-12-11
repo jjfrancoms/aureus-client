@@ -248,7 +248,7 @@ pub fn launch_preferences(id: &str) -> Option<(u32, u32, u32, Vec<String>)> {
                 item.memory_mb,
                 item.resolution_width,
                 item.resolution_height,
-                item.jvm_args,
+                crate::java_settings::sanitize_jvm_args(&item.jvm_args),
             )
         })
 }
@@ -262,6 +262,7 @@ pub fn upsert_managed_instance(mut instance: ManagedInstance) -> Result<ManagedI
         return Err("La instancia necesita un nombre".into());
     }
     instance.memory_mb = instance.memory_mb.clamp(1024, 32768);
+    instance.jvm_args = crate::java_settings::validate_jvm_args(&instance.jvm_args)?;
     instance.resolution_width = instance.resolution_width.clamp(640, 7680);
     instance.resolution_height = instance.resolution_height.clamp(480, 4320);
     if instance.created_at == 0 {
@@ -728,7 +729,8 @@ pub fn import_profile(
     instance.memory_mb = portable.memory_mb.clamp(1024, 32768);
     instance.resolution_width = portable.resolution_width.clamp(640, 7680);
     instance.resolution_height = portable.resolution_height.clamp(480, 4320);
-    instance.jvm_args = portable.jvm_args;
+    instance.jvm_args = crate::java_settings::validate_jvm_args(&portable.jvm_args)
+        .map_err(|error| format!("El perfil contiene argumentos JVM no seguros: {error}"))?;
     let updated = instance.clone();
     write_instances(&instances)?;
     let config = instance_root(&instance_id)?
@@ -748,6 +750,39 @@ pub fn import_profile(
     .map_err(|e| e.to_string())?;
     replace_file(&temp, &config)?;
     Ok(updated)
+}
+
+#[tauri::command]
+pub fn java_presets() -> Vec<crate::java_settings::JavaPreset> {
+    crate::java_settings::presets(detect_memory_mb())
+}
+
+#[tauri::command]
+pub fn apply_java_preset(instance_id: String, preset: String) -> Result<ManagedInstance, String> {
+    let chosen = crate::java_settings::preset(&preset, detect_memory_mb())
+        .ok_or("Preset de Java desconocido")?;
+    let mut instance = read_instances()?
+        .into_iter()
+        .find(|item| item.id == instance_id)
+        .ok_or("Prepara la instancia antes de ajustar Java")?;
+    instance.memory_mb = chosen.memory_mb;
+    instance.jvm_args = chosen.jvm_args;
+    upsert_managed_instance(instance)
+}
+
+#[tauri::command]
+pub fn save_java_settings(
+    instance_id: String,
+    memory_mb: u32,
+    jvm_args: Vec<String>,
+) -> Result<ManagedInstance, String> {
+    let mut instance = read_instances()?
+        .into_iter()
+        .find(|item| item.id == instance_id)
+        .ok_or("Prepara la instancia antes de ajustar Java")?;
+    instance.memory_mb = memory_mb;
+    instance.jvm_args = jvm_args;
+    upsert_managed_instance(instance)
 }
 
 #[tauri::command]

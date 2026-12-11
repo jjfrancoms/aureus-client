@@ -14,6 +14,7 @@
       <nav aria-label="Navegación principal">
         <button class="nav-item active" data-view="home"><span>⌂</span>Inicio</button>
         <button class="nav-item" data-view="instances"><span>◇</span>Biblioteca</button>
+        <button class="nav-item" data-view="performance"><span>◔</span>Rendimiento</button>
         <button class="nav-item" data-view="settings"><span>⚙</span>Ajustes</button>
       </nav>
       <button id="account-menu" class="account" aria-label="Ver mi cuenta">
@@ -84,6 +85,13 @@
             <p>Más memoria no siempre significa más FPS. Para la mayoría de instalaciones, 4–6 GB es suficiente.</p>
           </article>
         </div>
+        <article class="panel java-settings">
+          <div class="panel-title"><div><span class="panel-kicker">JAVA DE LA INSTANCIA</span><h3>Ajustes de Java</h3></div><div id="java-presets" class="actions" role="group" aria-label="Presets de Java"></div></div>
+          <p id="java-preset-info" class="muted-copy">Los presets se calculan con la memoria de este equipo y nunca usan más de la mitad.</p>
+          <label for="jvm-args">Argumentos JVM, uno por línea</label>
+          <textarea id="jvm-args" rows="5" spellcheck="false" placeholder="-XX:+UseG1GC"></textarea>
+          <div class="java-actions"><small id="java-feedback" class="muted-copy">Solo se aceptan opciones de rendimiento (-XX:, -Xss, -Xmn). La RAM se ajusta con el control de memoria.</small><button id="save-java" class="primary">Guardar Java</button></div>
+        </article>
         <article class="panel feature-panel"><div><span class="panel-kicker">INCLUIDO EN EL MOD</span><h3>Herramientas competitivas limpias</h3></div><div class="feature-tags"><span>FPS y frametime</span><span>CPS</span><span>Ping</span><span>Armadura</span><span>Cooldown</span><span>Efectos</span><span>Memoria</span><span>Limitador de partículas</span></div></article>
         <article class="panel settings-row"><div><span class="panel-kicker">PERFIL PORTÁTIL</span><h3>Compartir configuración</h3><p>Exporta rendimiento, memoria, JVM y HUD sin incluir tu cuenta ni mundos.</p></div><div class="actions"><button id="export-profile" class="secondary">Exportar perfil</button><button id="import-profile" class="secondary">Importar perfil</button></div></article>
         <article class="panel settings-row"><div><span class="panel-kicker">BENCHMARK REAL</span><h3>FPS, 1% low y memoria durante el juego</h3><p id="benchmark-summary">Juega al menos 20 segundos para crear una medición.</p></div><button id="read-benchmark" class="secondary">Ver resultado</button></article>

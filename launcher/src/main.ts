@@ -24,6 +24,7 @@ type DownloadMetrics = { downloadedBytes: number; totalBytes: number; bytesPerSe
 type SystemTelemetry = { processCpuPercent: number; processMemoryMb: number; gpuName: string; onBattery: boolean; thermalState: string };
 type ModImpactReport = { modCount: number; totalSizeMb: number; likelyVisualCost: string[]; largeFiles: string[]; recommendation: string };
 type ManagedInstance = { id: string; name: string; minecraftVersion: string; memoryMb: number; resolutionWidth: number; resolutionHeight: number; javaPath: string | null; jvmArgs: string[]; profile: string; createdAt: number };
+type JavaPreset = { id: string; label: string; memoryMb: number; jvmArgs: string[]; description: string };
 type LogFile = { id: string; label: string; kind: string; modified: number; size: number };
 type LogContent = { id: string; label: string; text: string; truncated: boolean; size: number };
 type ViewName = "home" | "instances" | "performance" | "skins" | "account" | "settings";
@@ -509,6 +510,59 @@ async function showInstanceContent() {
 const logKindLabel: Record<string, string> = { launcher: "Launcher", game: "Juego", crash: "Cierre", "jvm-crash": "Cierre de Java" };
 let currentLogText = "";
 
+function setMemorySlider(memoryMb: number) {
+  const gigabytes = Math.max(2, Math.min(16, Math.round(memoryMb / 1024)));
+  el<HTMLInputElement>("#memory").value = String(gigabytes);
+  el<HTMLOutputElement>("#memory-value").value = `${gigabytes} GB`;
+  localStorage.setItem("aureus.memory", String(gigabytes));
+}
+
+function javaFeedback(message: string, tone: "neutral" | "error" = "neutral") {
+  const feedback = el("#java-feedback");
+  feedback.textContent = message;
+  feedback.dataset.tone = tone;
+}
+
+function showJavaSettings() {
+  el<HTMLTextAreaElement>("#jvm-args").value = activeInstance?.jvmArgs.join("\n") ?? "";
+  el<HTMLButtonElement>("#save-java").disabled = !activeInstance;
+  if (!activeInstance) javaFeedback("Prepara la instancia en Biblioteca para ajustar su Java.");
+}
+
+async function loadJavaPresets() {
+  const container = el("#java-presets");
+  try {
+    const presets = await invoke<JavaPreset[]>("java_presets");
+    container.replaceChildren(...presets.map(preset => {
+      const button = Object.assign(document.createElement("button"), { className: "secondary", textContent: `${preset.label} · ${Math.round(preset.memoryMb / 1024)} GB`, title: preset.description });
+      button.addEventListener("click", async () => {
+        if (!activeInstance) return javaFeedback("Prepara la instancia en Biblioteca para ajustar su Java.", "error");
+        button.disabled = true;
+        try {
+          activeInstance = await invoke<ManagedInstance>("apply_java_preset", { instanceId: activeInstance.id, preset: preset.id });
+          setMemorySlider(activeInstance.memoryMb);
+          showJavaSettings();
+          el("#java-preset-info").textContent = preset.description;
+          javaFeedback(`Preset ${preset.label} guardado: ${Math.round(preset.memoryMb / 1024)} GB y ${preset.jvmArgs.length} argumentos.`);
+        } catch (error) { javaFeedback(String(error), "error"); }
+        finally { button.disabled = false; }
+      });
+      return button;
+    }));
+  } catch (error) { console.warn("No se pudieron calcular los presets de Java", error); }
+}
+
+async function saveJavaSettings() {
+  if (!activeInstance) return javaFeedback("Prepara la instancia en Biblioteca para ajustar su Java.", "error");
+  const jvmArgs = el<HTMLTextAreaElement>("#jvm-args").value.split("\n").map(line => line.trim()).filter(Boolean);
+  const memoryMb = Number(el<HTMLInputElement>("#memory").value) * 1024;
+  try {
+    activeInstance = await invoke<ManagedInstance>("save_java_settings", { instanceId: activeInstance.id, memoryMb, jvmArgs });
+    showJavaSettings();
+    javaFeedback(`Java guardado: ${memoryMb / 1024} GB y ${activeInstance.jvmArgs.length} argumentos.`);
+  } catch (error) { javaFeedback(String(error), "error"); }
+}
+
 async function refreshLogList(preferred?: string) {
   const selector = el<HTMLSelectElement>("#log-file");
   try {
@@ -644,6 +698,7 @@ async function refreshManagedInstances(preferred?: string) {
   else if (instances.some(instance => instance.id === selectedMinecraftVersion)) selector.value = selectedMinecraftVersion;
   selectedInstanceId = selector.value || selectedMinecraftVersion;
   activeInstance = instances.find(instance => instance.id === selectedInstanceId) ?? null;
+  showJavaSettings();
   void refreshLogList();
   if (activeInstance) {
     el("#instance-name").textContent = activeInstance.name;
@@ -776,6 +831,8 @@ window.addEventListener("DOMContentLoaded", async () => {
       }
     } catch (error) { panel.textContent = String(error); }
   });
+  el("#save-java").addEventListener("click", saveJavaSettings);
+  void loadJavaPresets();
   el("#refresh-logs").addEventListener("click", () => void refreshLogList(el<HTMLSelectElement>("#log-file").value));
   el<HTMLSelectElement>("#log-file").addEventListener("change", event => void showLog((event.target as HTMLSelectElement).value));
   el("#copy-log").addEventListener("click", async () => {
