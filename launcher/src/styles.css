@@ -1203,3 +1203,11 @@ textarea:focus {
 .java-settings .actions button[aria-pressed="true"] { border-color:var(--accent); }
 .java-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:10px; }
 .java-actions small[data-tone="error"] { color:#ff8a80; }
+
+/* Cambio rápido de cuenta */
+.quick-accounts { display:grid; gap:6px; margin:0 0 8px; }
+.quick-accounts button { display:flex; align-items:center; gap:8px; width:100%; padding:7px 10px; border:1px solid var(--border); border-radius:10px; background:transparent; color:#dfe3dc; font-size:12px; text-align:left; cursor:pointer; }
+.quick-accounts button:hover { border-color:var(--accent); }
+.quick-accounts button span { display:grid; place-items:center; width:20px; height:20px; border-radius:6px; background:rgba(255,255,255,.08); font-weight:700; }
+body.sidebar-collapsed .quick-accounts { display:none; }
+.account-actions { display:flex; gap:8px; }

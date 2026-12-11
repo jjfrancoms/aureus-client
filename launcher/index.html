@@ -17,6 +17,7 @@
         <button class="nav-item" data-view="performance"><span>◔</span>Rendimiento</button>
         <button class="nav-item" data-view="settings"><span>⚙</span>Ajustes</button>
       </nav>
+      <div id="quick-accounts" class="quick-accounts" role="group" aria-label="Cambiar de cuenta" hidden></div>
       <button id="account-menu" class="account" aria-label="Ver mi cuenta">
         <div class="avatar">?</div>
         <div><strong>Sin sesión</strong><small>Cuenta Microsoft</small></div>
@@ -131,7 +132,7 @@
         <div class="settings-stack">
           <article class="panel account-hero"><div class="large-avatar">?</div><div><span class="panel-kicker">MICROSOFT</span><h3 id="account-name">Sin sesión iniciada</h3><p id="account-status-copy">Conecta la cuenta que compró Minecraft Java. Aureus nunca recibe ni guarda tu contraseña.</p></div><button class="primary login-action">Iniciar con Microsoft</button></article>
           <article class="panel technical"><span class="panel-kicker">ESTADO DE ACCESO</span><div class="detail-list"><div><span>Microsoft</span><b id="microsoft-state">No conectado</b></div><div><span>Minecraft Java</span><b id="license-state">Sin verificar</b></div></div></article>
-          <article class="panel"><div class="panel-title"><div><span class="panel-kicker">CUENTAS GUARDADAS</span><h3>Cambiar de perfil</h3></div><button id="logout-account" class="secondary">Cerrar sesión</button></div><div id="account-list" class="content-list"><p class="muted-copy">No hay otras cuentas guardadas.</p></div></article>
+          <article class="panel"><div class="panel-title"><div><span class="panel-kicker">CUENTAS GUARDADAS</span><h3>Cambiar de cuenta</h3></div><div class="actions"><button class="secondary login-action-add">Añadir cuenta</button><button id="logout-account" class="secondary">Cerrar sesión</button></div></div><div id="account-list" class="content-list"><p class="muted-copy">No hay otras cuentas guardadas.</p></div></article>
         </div>
       </section>
     </main>

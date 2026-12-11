@@ -50,6 +50,7 @@ struct PendingLogin {
 struct AuthState {
     pending: Mutex<Option<PendingLogin>>,
     access_token: Mutex<Option<String>>,
+    refresh_token: Mutex<Option<String>>,
     minecraft_session: Mutex<Option<MinecraftSession>>,
 }
 
@@ -193,9 +194,12 @@ fn save_stored_session(session: &MinecraftSession, expires_in: u64) -> Result<()
     .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-fn list_minecraft_accounts() -> Result<Vec<StoredAccountSummary>, String> {
-    let path = aureus_data_directory()?.join("accounts.json");
+fn accounts_path() -> Result<PathBuf, String> {
+    Ok(aureus_data_directory()?.join("accounts.json"))
+}
+
+fn read_account_summaries() -> Result<Vec<StoredAccountSummary>, String> {
+    let path = accounts_path()?;
     if !path.exists() {
         return Ok(Vec::new());
     }
@@ -203,34 +207,184 @@ fn list_minecraft_accounts() -> Result<Vec<StoredAccountSummary>, String> {
         .map_err(|error| error.to_string())
 }
 
+fn write_account_summaries(accounts: &[StoredAccountSummary]) -> Result<(), String> {
+    let path = accounts_path()?;
+    let temporary = path.with_extension("json.tmp");
+    fs::write(
+        &temporary,
+        serde_json::to_vec_pretty(accounts).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    replace_file(&temporary, &path)
+}
+
+fn account_entry(uuid: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("Aureus Launcher Account", uuid).map_err(|error| error.to_string())
+}
+
+fn refresh_entry(uuid: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("Aureus Launcher Refresh", uuid).map_err(|error| error.to_string())
+}
+
+fn save_refresh_token(uuid: &str, token: &str) -> Result<(), String> {
+    refresh_entry(uuid)?
+        .set_password(token)
+        .map_err(|error| error.to_string())
+}
+
+fn load_refresh_token(uuid: &str) -> Option<String> {
+    refresh_entry(uuid).ok()?.get_password().ok()
+}
+
+fn stored_account_session(uuid: &str) -> Option<StoredSession> {
+    let secret = account_entry(uuid).ok()?.get_password().ok()?;
+    serde_json::from_str(&secret).ok()
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+/// Un token se renueva si le quedan menos de cinco minutos.
+fn session_is_fresh(stored: &StoredSession, now: u64) -> bool {
+    stored.expires_at > now + 300
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountView {
+    username: String,
+    uuid: String,
+    active: bool,
+    /// Se puede abrir sin pedir la contraseña: token vigente o renovable.
+    ready: bool,
+}
+
 #[tauri::command]
-fn switch_minecraft_account(
+fn list_minecraft_accounts() -> Result<Vec<AccountView>, String> {
+    let now = unix_now();
+    Ok(read_account_summaries()?
+        .into_iter()
+        .map(|account| {
+            let fresh = stored_account_session(&account.uuid)
+                .map(|stored| session_is_fresh(&stored, now))
+                .unwrap_or(false);
+            AccountView {
+                ready: fresh || load_refresh_token(&account.uuid).is_some(),
+                username: account.username,
+                uuid: account.uuid,
+                active: account.active,
+            }
+        })
+        .collect())
+}
+
+async fn refresh_microsoft_token(refresh_token: &str) -> Result<TokenResponse, String> {
+    let response = reqwest::Client::new()
+        .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/token")
+        .form(&[
+            ("client_id", CLIENT_ID),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("scope", "XboxLive.signin offline_access"),
+        ])
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err("Microsoft no renovó la sesión; vuelve a iniciar con Microsoft".into());
+    }
+    response.json().await.map_err(|error| error.to_string())
+}
+
+/// Devuelve una sesión vigente para la cuenta, renovándola con el refresh
+/// token guardado si el token de Minecraft expiró o está por expirar.
+async fn fresh_account_session(uuid: &str) -> Result<MinecraftSession, String> {
+    let now = unix_now();
+    if let Some(stored) = stored_account_session(uuid) {
+        if session_is_fresh(&stored, now) {
+            let session = MinecraftSession {
+                username: stored.username,
+                uuid: stored.uuid,
+                _access_token: stored.access_token,
+            };
+            save_stored_session(&session, stored.expires_at.saturating_sub(now))?;
+            return Ok(session);
+        }
+    }
+    let refresh_token = load_refresh_token(uuid)
+        .ok_or("La sesión de esta cuenta expiró; vuelve a iniciar con Microsoft")?;
+    let token = refresh_microsoft_token(&refresh_token).await?;
+    let (session, expires_in) = minecraft_session_from_microsoft(&token.access_token).await?;
+    if session.uuid != uuid {
+        return Err("Microsoft devolvió otra cuenta; vuelve a iniciar sesión".into());
+    }
+    save_stored_session(&session, expires_in)?;
+    if let Some(rotated) = token.refresh_token {
+        save_refresh_token(uuid, &rotated)?;
+    }
+    Ok(session)
+}
+
+#[tauri::command]
+async fn switch_minecraft_account(
     uuid: String,
     auth: State<'_, AuthState>,
 ) -> Result<MinecraftSession, String> {
-    let secret = keyring::Entry::new("Aureus Launcher Account", &uuid)
-        .map_err(|error| error.to_string())?
-        .get_password()
-        .map_err(|_| "La sesión guardada ya no está disponible")?;
-    let stored: StoredSession = serde_json::from_str(&secret).map_err(|error| error.to_string())?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
-        .as_secs();
-    if stored.expires_at <= now {
-        return Err("La sesión expiró; vuelve a iniciar con Microsoft".into());
-    }
-    let session = MinecraftSession {
-        username: stored.username,
-        uuid: stored.uuid,
-        _access_token: stored.access_token,
-    };
-    save_stored_session(&session, stored.expires_at.saturating_sub(now))?;
+    let session = fresh_account_session(&uuid).await?;
     *auth
         .minecraft_session
         .lock()
         .map_err(|_| "Estado de autenticación bloqueado")? = Some(session.clone());
     Ok(session)
+}
+
+/// Llamado antes de jugar: renueva la cuenta activa si hace falta.
+#[tauri::command]
+async fn ensure_active_session(
+    auth: State<'_, AuthState>,
+) -> Result<Option<MinecraftSession>, String> {
+    let Some(active) = read_account_summaries()?
+        .into_iter()
+        .find(|account| account.active)
+    else {
+        return Ok(auth
+            .minecraft_session
+            .lock()
+            .map_err(|_| "Estado de autenticación bloqueado")?
+            .clone());
+    };
+    let session = fresh_account_session(&active.uuid).await?;
+    *auth
+        .minecraft_session
+        .lock()
+        .map_err(|_| "Estado de autenticación bloqueado")? = Some(session.clone());
+    Ok(Some(session))
+}
+
+#[tauri::command]
+fn remove_minecraft_account(uuid: String, auth: State<'_, AuthState>) -> Result<String, String> {
+    let mut accounts = read_account_summaries()?;
+    let removed = accounts
+        .iter()
+        .find(|account| account.uuid == uuid)
+        .cloned()
+        .ok_or("Esa cuenta no está guardada")?;
+    accounts.retain(|account| account.uuid != uuid);
+    write_account_summaries(&accounts)?;
+    let _ = account_entry(&uuid)?.delete_credential();
+    let _ = refresh_entry(&uuid)?.delete_credential();
+    if removed.active {
+        let _ = session_keyring()?.delete_credential();
+        *auth
+            .minecraft_session
+            .lock()
+            .map_err(|_| "Estado de autenticación bloqueado")? = None;
+    }
+    Ok(format!("{} se quitó de este equipo", removed.username))
 }
 
 #[tauri::command]
@@ -261,6 +415,7 @@ impl Default for AuthState {
         Self {
             pending: Mutex::new(None),
             access_token: Mutex::new(None),
+            refresh_token: Mutex::new(None),
             minecraft_session: Mutex::new(load_stored_session()),
         }
     }
@@ -309,6 +464,8 @@ struct LoginResult {
 struct TokenResponse {
     access_token: String,
     expires_in: u64,
+    #[serde(default)]
+    refresh_token: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1427,6 +1584,10 @@ async fn complete_microsoft_login(auth: State<'_, AuthState>) -> Result<LoginRes
     }
     let token: TokenResponse = response.json().await.map_err(|error| error.to_string())?;
     *auth
+        .refresh_token
+        .lock()
+        .map_err(|_| "Estado de autenticación bloqueado")? = token.refresh_token.clone();
+    *auth
         .access_token
         .lock()
         .map_err(|_| "Estado de autenticación bloqueado")? = Some(token.access_token);
@@ -1444,6 +1605,29 @@ async fn connect_minecraft(auth: State<'_, AuthState>) -> Result<MinecraftSessio
         .map_err(|_| "Estado de autenticación bloqueado")?
         .clone()
         .ok_or("Primero inicia sesión con Microsoft")?;
+    let refresh_token = auth
+        .refresh_token
+        .lock()
+        .map_err(|_| "Estado de autenticación bloqueado")?
+        .take();
+    let (session, expires_in) = minecraft_session_from_microsoft(&microsoft_token).await?;
+    save_stored_session(&session, expires_in)?;
+    if let Some(refresh_token) = refresh_token {
+        // Sin el refresh token la cuenta sigue guardada, pero habrá que
+        // volver a iniciar sesión cuando expire el token de Minecraft.
+        let _ = save_refresh_token(&session.uuid, &refresh_token);
+    }
+    *auth
+        .minecraft_session
+        .lock()
+        .map_err(|_| "Estado de autenticación bloqueado")? = Some(session.clone());
+    Ok(session)
+}
+
+/// Cadena oficial Microsoft → Xbox Live → XSTS → Minecraft Services.
+async fn minecraft_session_from_microsoft(
+    microsoft_token: &str,
+) -> Result<(MinecraftSession, u64), String> {
     let client = reqwest::Client::new();
 
     let xbox_response = client
@@ -1555,12 +1739,7 @@ async fn connect_minecraft(auth: State<'_, AuthState>) -> Result<MinecraftSessio
         uuid: profile.id,
         _access_token: minecraft_token.access_token,
     };
-    save_stored_session(&session, minecraft_token.expires_in)?;
-    *auth
-        .minecraft_session
-        .lock()
-        .map_err(|_| "Estado de autenticación bloqueado")? = Some(session.clone());
-    Ok(session)
+    Ok((session, minecraft_token.expires_in))
 }
 
 #[tauri::command]
@@ -1649,10 +1828,30 @@ pub fn run() {
             version_manager::download_metrics,
             list_minecraft_accounts,
             switch_minecraft_account,
+            ensure_active_session,
+            remove_minecraft_account,
             logout_minecraft_account,
             check_launcher_update,
             select_managed_instance
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar Aureus Launcher");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sessions_are_renewed_five_minutes_before_expiry() {
+        let stored = StoredSession {
+            username: "Steve".into(),
+            uuid: "uuid".into(),
+            access_token: "token".into(),
+            expires_at: 10_000,
+        };
+        assert!(session_is_fresh(&stored, 9_000));
+        assert!(!session_is_fresh(&stored, 9_700));
+        assert!(!session_is_fresh(&stored, 10_001));
+    }
 }

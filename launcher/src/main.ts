@@ -15,7 +15,7 @@ type SelectedVersionStatus = { version: string; prepared: boolean; mode: string;
 type ContentEntry = { name: string; kind: string; enabled: boolean; size: number; sha256: string };
 type HardwareProfile = { memoryMb: number; cpuThreads: number; recommendedMemoryMb: number; profile: string; renderDistance: number; simulationDistance: number; gpuName: string; onBattery: boolean; operatingSystem: string };
 type CrashAnalysis = { detected: boolean; summary: string; suspectedMods: string[]; actions: string[] };
-type StoredAccount = { username: string; uuid: string; active: boolean };
+type StoredAccount = { username: string; uuid: string; active: boolean; ready: boolean };
 type ModrinthHit = { project_id: string; slug: string; title: string; description: string; downloads: number; icon_url?: string };
 type BenchmarkReport = { available: boolean; averageFps: number; onePercentLow: number; memoryUsedMb: number; samples: number; recommendation: string };
 type BackupEntry = { path: string; createdAt: number; size: number };
@@ -326,9 +326,11 @@ async function requestMinecraftLaunch() {
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
   try {
     try {
-      minecraftSession = await invoke<MinecraftSession | null>("current_minecraft_session");
-    } catch {
+      minecraftSession = await invoke<MinecraftSession | null>("ensure_active_session");
+      if (minecraftSession) applyMinecraftSession(minecraftSession);
+    } catch (error) {
       minecraftSession = null;
+      showNotice(String(error), "error");
     }
     if (!minecraftSession) {
       showToast("Inicia sesión con Microsoft para poder jugar.", "error");
@@ -721,18 +723,51 @@ function applyMinecraftSession(session: MinecraftSession) {
   el("#license-state").textContent = "Minecraft Java verificado";
 }
 
+async function useAccount(account: StoredAccount) {
+  try {
+    applyMinecraftSession(await invoke<MinecraftSession>("switch_minecraft_account", { uuid: account.uuid }));
+    showToast(`Ahora juegas como ${account.username}.`);
+  } catch (error) {
+    showNotice(`No se pudo cambiar a ${account.username}: ${String(error)}`, "error");
+    switchView("account");
+  }
+  await refreshAccounts();
+}
+
 async function refreshAccounts() {
   const list = el("#account-list");
+  const quick = el("#quick-accounts");
   try {
     const accounts = await invoke<StoredAccount[]>("list_minecraft_accounts");
-    if (!accounts.length) { list.innerHTML = '<p class="muted-copy">No hay otras cuentas guardadas.</p>'; return; }
+    const others = accounts.filter(account => !account.active);
+    quick.hidden = others.length === 0;
+    quick.replaceChildren(...others.slice(0, 4).map(account => {
+      const button = document.createElement("button");
+      button.title = account.ready ? `Cambiar a ${account.username}` : `${account.username}: necesita iniciar sesión otra vez`;
+      const initial = document.createElement("span"); initial.textContent = account.username.slice(0, 1).toUpperCase();
+      button.append(initial, document.createTextNode(account.username));
+      button.addEventListener("click", async () => { button.disabled = true; await useAccount(account); });
+      return button;
+    }));
+    if (!accounts.length) { list.innerHTML = '<p class="muted-copy">No hay cuentas guardadas.</p>'; return; }
     list.replaceChildren(...accounts.map(account => {
       const row = document.createElement("div"); row.className = "content-entry";
       const name = document.createElement("strong"); name.textContent = account.username;
-      const state = document.createElement("small"); state.textContent = account.active ? "ACTIVA" : account.uuid.slice(0, 8);
-      const button = document.createElement("button"); button.className = "secondary"; button.textContent = account.active ? "Actual" : "Usar"; button.disabled = account.active;
-      button.addEventListener("click", async () => { applyMinecraftSession(await invoke<MinecraftSession>("switch_minecraft_account", { uuid: account.uuid })); await refreshAccounts(); });
-      row.append(name, state, button); return row;
+      const state = document.createElement("small"); state.textContent = account.active ? "ACTIVA" : account.ready ? "LISTA" : "INICIA SESIÓN";
+      const actions = document.createElement("div"); actions.className = "account-actions";
+      const use = document.createElement("button"); use.className = "secondary"; use.textContent = account.active ? "Actual" : "Usar"; use.disabled = account.active;
+      use.addEventListener("click", async () => { use.disabled = true; await useAccount(account); });
+      const remove = document.createElement("button"); remove.className = "secondary danger-action"; remove.textContent = "Quitar";
+      remove.addEventListener("click", async () => {
+        if (!window.confirm(`¿Quitar ${account.username} de este equipo? Se borrarán sus credenciales guardadas.`)) return;
+        try {
+          showNotice(await invoke<string>("remove_minecraft_account", { uuid: account.uuid }), "success");
+          if (account.active) { minecraftSession = null; el(".account strong").textContent = "Sin sesión"; el(".account small").textContent = "Cuenta Microsoft"; el(".avatar").textContent = "?"; }
+        } catch (error) { showNotice(String(error), "error"); }
+        await refreshAccounts();
+      });
+      actions.append(use, remove);
+      row.append(name, state, actions); return row;
     }));
   } catch (error) { console.warn("No se pudieron leer las cuentas", error); }
 }
@@ -972,7 +1007,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     void refreshRuntime();
   }).catch(error => console.warn("No se pudo escuchar el estado del juego", error));
   try {
-    const restored = await invoke<MinecraftSession | null>("current_minecraft_session");
+    const restored = await invoke<MinecraftSession | null>("current_minecraft_session")
+      ?? await invoke<MinecraftSession | null>("ensure_active_session").catch(() => null);
     if (restored) applyMinecraftSession(restored);
   } catch (error) {
     console.warn("No se pudo restaurar la sesión", error);
@@ -1052,7 +1088,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       showNotice(`No se pudo guardar la skin: ${String(error)}`, "error");
     }
   });
-  all(".login-action").forEach(button => button.addEventListener("click", login));
+  all(".login-action, .login-action-add").forEach(button => button.addEventListener("click", login));
 
   const profile = el<HTMLSelectElement>("#profile");
   const requestedPreset = "5gb-12-8-v1";
