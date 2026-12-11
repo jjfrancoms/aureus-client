@@ -18,6 +18,7 @@ use std::sync::{mpsc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
 pub mod content;
+pub mod discord;
 pub mod java_settings;
 pub mod logs;
 pub mod modes;
@@ -1413,9 +1414,19 @@ fn launch_selected_minecraft(
         "Jugando",
         format!("Minecraft {version} iniciado"),
     );
+    let presence_info = discord::PresenceInfo {
+        version: version.clone(),
+        mode: modes::active_mode_label(&instance_id),
+        server: server.as_ref().map(|value| value.display()),
+        started_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0),
+    };
     let monitor = app.clone();
     let monitored_version = version.clone();
     std::thread::spawn(move || {
+        let presence = discord::start(presence_info);
         let message = child
             .wait()
             .map(|status| {
@@ -1426,6 +1437,7 @@ fn launch_selected_minecraft(
                 }
             })
             .unwrap_or_else(|error| error.to_string());
+        drop(presence);
         if let Ok(mut value) = monitor.state::<RuntimeState>().game_pid.lock() {
             *value = None;
         }
@@ -1831,6 +1843,8 @@ pub fn run() {
             servers::save_server,
             servers::remove_server,
             servers::ping_server,
+            discord::discord_status,
+            discord::save_discord_settings,
             modes::list_game_modes,
             modes::save_game_mode,
             modes::apply_game_mode,

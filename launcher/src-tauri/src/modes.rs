@@ -143,6 +143,12 @@ fn active_mode(instance_id: &str) -> Option<String> {
         .map(|value| value.trim().to_string())
 }
 
+/// Nombre del modo activo de la instancia, para mostrarlo (p. ej. en Discord).
+pub fn active_mode_label(instance_id: &str) -> Option<String> {
+    let active = active_mode(instance_id)?;
+    built_in(&active).ok().map(|mode| mode.label.to_string())
+}
+
 fn valid_keybind(key: &str, value: &str) -> bool {
     let key_ok = key.starts_with("key_")
         && key.len() <= 120

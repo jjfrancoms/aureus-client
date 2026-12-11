@@ -27,6 +27,7 @@ type ManagedInstance = { id: string; name: string; minecraftVersion: string; mem
 type SavedServer = { id: string; name: string; address: string };
 type ServerStatus = { online: boolean; latencyMs: number | null; version: string; playersOnline: number; playersMax: number; motd: string; favicon: string | null; error: string | null };
 type GameMode = { id: string; label: string; description: string; customized: boolean; keybindCount: number; active: boolean };
+type DiscordStatus = { available: boolean; enabled: boolean; showServer: boolean };
 type JavaPreset = { id: string; label: string; memoryMb: number; jvmArgs: string[]; description: string };
 type LogFile = { id: string; label: string; kind: string; modified: number; size: number };
 type LogContent = { id: string; label: string; text: string; truncated: boolean; size: number };
@@ -692,6 +693,25 @@ async function refreshGameModes() {
   }
 }
 
+async function setupDiscordSettings() {
+  const enabled = el<HTMLInputElement>("#discord-enabled");
+  const server = el<HTMLInputElement>("#discord-server");
+  const apply = (status: DiscordStatus) => {
+    enabled.checked = status.enabled;
+    server.checked = status.showServer;
+    enabled.disabled = !status.available;
+    server.disabled = !status.available || !status.enabled;
+    if (!status.available) el("#discord-copy").textContent = "Esta compilación no incluye un ID de aplicación de Discord.";
+  };
+  try { apply(await invoke<DiscordStatus>("discord_status")); } catch (error) { console.warn("Discord no disponible", error); }
+  const save = async () => {
+    try { apply(await invoke<DiscordStatus>("save_discord_settings", { enabled: enabled.checked, showServer: server.checked })); }
+    catch (error) { showNotice(`No se pudo guardar la opción de Discord: ${String(error)}`, "error"); }
+  };
+  enabled.addEventListener("change", save);
+  server.addEventListener("change", save);
+}
+
 async function refreshLogList(preferred?: string) {
   const selector = el<HTMLSelectElement>("#log-file");
   try {
@@ -1010,6 +1030,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   el("#ping-all-servers").addEventListener("click", () => void refreshServers());
   void refreshServers();
+  void setupDiscordSettings();
   el("#save-java").addEventListener("click", saveJavaSettings);
   void loadJavaPresets();
   el("#refresh-logs").addEventListener("click", () => void refreshLogList(el<HTMLSelectElement>("#log-file").value));
