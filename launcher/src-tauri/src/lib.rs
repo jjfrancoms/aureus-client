@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
+pub mod logs;
 pub mod professional;
 pub mod version_manager;
 
@@ -812,7 +813,7 @@ fn collect_diagnostics() -> Result<DiagnosticsReport, String> {
         .unwrap_or_else(|_| "Java no detectado".into());
     let managed_log = aureus_data_directory()?
         .join("logs")
-        .join(format!("minecraft-{}-latest.log", read_selected_version()));
+        .join(logs::launcher_log_name(&read_selected_instance()));
     let latest_log = if managed_log.exists() {
         managed_log
     } else {
@@ -1136,7 +1137,7 @@ fn launch_selected_minecraft(
     fs::create_dir_all(&descriptor.game_directory).map_err(|error| error.to_string())?;
     let log_dir = aureus_data_directory()?.join("logs");
     fs::create_dir_all(&log_dir).map_err(|error| error.to_string())?;
-    let stdout = File::create(log_dir.join(format!("minecraft-{version}-latest.log")))
+    let stdout = File::create(log_dir.join(logs::launcher_log_name(&instance_id)))
         .map_err(|error| error.to_string())?;
     let stderr = stdout.try_clone().map_err(|error| error.to_string())?;
     emit_launch(
@@ -1562,6 +1563,22 @@ async fn connect_minecraft(auth: State<'_, AuthState>) -> Result<MinecraftSessio
 }
 
 #[tauri::command]
+fn read_game_log(
+    instance_id: String,
+    log_id: String,
+    auth: State<'_, AuthState>,
+) -> Result<logs::LogContent, String> {
+    let secrets: Vec<String> = auth
+        .minecraft_session
+        .lock()
+        .map_err(|_| "Estado de autenticación bloqueado")?
+        .iter()
+        .map(|session| session._access_token.clone())
+        .collect();
+    logs::read_game_log(&instance_id, &log_id, &secrets)
+}
+
+#[tauri::command]
 fn current_minecraft_session(
     auth: State<'_, AuthState>,
 ) -> Result<Option<MinecraftSession>, String> {
@@ -1598,6 +1615,8 @@ pub fn run() {
             complete_microsoft_login,
             connect_minecraft,
             current_minecraft_session,
+            logs::list_game_logs,
+            read_game_log,
             professional::managed_instances,
             professional::upsert_managed_instance,
             professional::duplicate_managed_instance,

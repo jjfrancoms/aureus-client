@@ -1190,3 +1190,9 @@ textarea:focus {
     background-color: #131614;
   }
 }
+
+/* Visor de registros */
+.log-viewer .actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.log-viewer select { min-width:220px; max-width:320px; }
+.log-output { margin:12px 0 0; max-height:380px; min-height:120px; overflow:auto; padding:12px 14px; border:1px solid var(--border); border-radius:10px; background:rgba(0,0,0,.32); color:#dfe3dc; font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; }
+.log-output:empty::before { content:"Selecciona un registro para verlo aquí."; color:var(--muted); }

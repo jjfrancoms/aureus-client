@@ -24,6 +24,8 @@ type DownloadMetrics = { downloadedBytes: number; totalBytes: number; bytesPerSe
 type SystemTelemetry = { processCpuPercent: number; processMemoryMb: number; gpuName: string; onBattery: boolean; thermalState: string };
 type ModImpactReport = { modCount: number; totalSizeMb: number; likelyVisualCost: string[]; largeFiles: string[]; recommendation: string };
 type ManagedInstance = { id: string; name: string; minecraftVersion: string; memoryMb: number; resolutionWidth: number; resolutionHeight: number; javaPath: string | null; jvmArgs: string[]; profile: string; createdAt: number };
+type LogFile = { id: string; label: string; kind: string; modified: number; size: number };
+type LogContent = { id: string; label: string; text: string; truncated: boolean; size: number };
 type ViewName = "home" | "instances" | "performance" | "skins" | "account" | "settings";
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -504,6 +506,63 @@ async function showInstanceContent() {
   } catch (error) { showNotice(`No se pudo leer el contenido: ${String(error)}`, "error"); }
 }
 
+const logKindLabel: Record<string, string> = { launcher: "Launcher", game: "Juego", crash: "Cierre", "jvm-crash": "Cierre de Java" };
+let currentLogText = "";
+
+async function refreshLogList(preferred?: string) {
+  const selector = el<HTMLSelectElement>("#log-file");
+  try {
+    const files = await invoke<LogFile[]>("list_game_logs", { instanceId: selectedInstanceId });
+    if (!files.length) {
+      selector.replaceChildren(Object.assign(document.createElement("option"), { value: "", textContent: "Sin registros todavía" }));
+      el("#log-output").textContent = "";
+      el("#log-meta").textContent = "Esta instancia aún no tiene registros. Aparecerán después de abrir Minecraft.";
+      el<HTMLButtonElement>("#copy-log").disabled = true;
+      currentLogText = "";
+      return;
+    }
+    selector.replaceChildren(...files.map(file => Object.assign(document.createElement("option"), {
+      value: file.id,
+      textContent: `${logKindLabel[file.kind] ?? file.kind} · ${file.label} · ${new Date(file.modified * 1000).toLocaleString()}`,
+    })));
+    selector.value = files.some(file => file.id === preferred) ? preferred! : files[0].id;
+    await showLog(selector.value);
+  } catch (error) {
+    el("#log-meta").textContent = `No se pudieron listar los registros: ${String(error)}`;
+  }
+}
+
+async function showLog(logId: string) {
+  if (!logId) return;
+  try {
+    const content = await invoke<LogContent>("read_game_log", { instanceId: selectedInstanceId, logId });
+    currentLogText = content.text;
+    const output = el("#log-output");
+    output.textContent = content.text;
+    output.scrollTop = output.scrollHeight;
+    el("#log-meta").textContent = `${content.label} · ${(content.size / 1024).toFixed(0)} KB${content.truncated ? " · se muestran los últimos 512 KB" : ""} · tokens y carpeta personal ocultos`;
+    el<HTMLButtonElement>("#copy-log").disabled = !content.text;
+  } catch (error) {
+    el("#log-meta").textContent = `No se pudo leer el registro: ${String(error)}`;
+  }
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = Object.assign(document.createElement("textarea"), { value: text });
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    return copied;
+  }
+}
+
 async function showBackups() {
   const panel = el("#recovery-result");
   panel.hidden = false;
@@ -585,6 +644,7 @@ async function refreshManagedInstances(preferred?: string) {
   else if (instances.some(instance => instance.id === selectedMinecraftVersion)) selector.value = selectedMinecraftVersion;
   selectedInstanceId = selector.value || selectedMinecraftVersion;
   activeInstance = instances.find(instance => instance.id === selectedInstanceId) ?? null;
+  void refreshLogList();
   if (activeInstance) {
     el("#instance-name").textContent = activeInstance.name;
     el<HTMLInputElement>("#memory").value = String(activeInstance.memoryMb / 1024);
@@ -716,6 +776,12 @@ window.addEventListener("DOMContentLoaded", async () => {
       }
     } catch (error) { panel.textContent = String(error); }
   });
+  el("#refresh-logs").addEventListener("click", () => void refreshLogList(el<HTMLSelectElement>("#log-file").value));
+  el<HTMLSelectElement>("#log-file").addEventListener("change", event => void showLog((event.target as HTMLSelectElement).value));
+  el("#copy-log").addEventListener("click", async () => {
+    if (!currentLogText) return;
+    showToast(await copyText(currentLogText) ? "Registro copiado al portapapeles." : "No se pudo copiar el registro.", "success");
+  });
   el("#verify-integrity").addEventListener("click", async () => {
     const panel = el("#recovery-result"); panel.hidden = false;
     try {
@@ -833,6 +899,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   void listen<string>("game-state", event => {
     const successful = event.payload.includes("correctamente");
     showToast(event.payload, successful ? "success" : "error");
+    if (!successful) {
+      showNotice(`${event.payload}. Revisa el registro en Biblioteca → Registros y cierres.`, "error");
+      void refreshLogList();
+    }
     el("#launch-progress").hidden = true;
     el("#launch-progress-bar").style.width = "0%";
     el("#launch-percent").textContent = "0%";

@@ -141,7 +141,7 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
-fn data_root() -> Result<PathBuf, String> {
+pub(crate) fn data_root() -> Result<PathBuf, String> {
     let path = dirs::config_dir()
         .ok_or("No se localizó la carpeta de configuración")?
         .join("Aureus Launcher");
@@ -151,11 +151,11 @@ fn data_root() -> Result<PathBuf, String> {
 fn instances_file() -> Result<PathBuf, String> {
     Ok(data_root()?.join("managed-instances.json"))
 }
-fn instance_root(id: &str) -> Result<PathBuf, String> {
+pub(crate) fn instance_root(id: &str) -> Result<PathBuf, String> {
     validate_id(id)?;
     Ok(data_root()?.join("instances-data").join(id))
 }
-fn validate_id(id: &str) -> Result<(), String> {
+pub(crate) fn validate_id(id: &str) -> Result<(), String> {
     if id.is_empty()
         || id.len() > 64
         || id.starts_with('.')
