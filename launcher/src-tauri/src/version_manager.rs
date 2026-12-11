@@ -815,7 +815,7 @@ fn sha1_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha1::digest(bytes))
 }
 
-async fn verified_download(
+pub(crate) async fn verified_download(
     client: &reqwest::Client,
     url: &str,
     expected: &ExpectedHash,

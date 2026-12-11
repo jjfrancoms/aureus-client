@@ -1,0 +1,10 @@
+{
+  "name": "Lobby",
+  "description": "Servidor de prueba",
+  "address": "lobby.example.net:25570",
+  "minecraft": "1.21.11",
+  "loader": { "type": "fabric", "version": "0.19.3" },
+  "memory": { "recommendedMb": 6144, "minimumMb": 4096 },
+  "modrinth": [{ "project": "sodium", "version": "latest" }],
+  "branding": { "accent": "#3fb68b" }
+}

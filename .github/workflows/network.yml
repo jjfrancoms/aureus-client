@@ -1,0 +1,55 @@
+name: Publish server network
+
+# Publica la red de servidores cuando cambias algo en network/ en main.
+# Genera los manifiestos con hashes, los firma con AUREUS_NETWORK_SIGNING_KEY
+# y los sube a la release "network", de donde los lee el launcher.
+on:
+  push:
+    branches: [main]
+    paths: ["network/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: network-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Generate and sign the network
+        working-directory: launcher
+        env:
+          AUREUS_NETWORK_SIGNING_KEY: ${{ secrets.AUREUS_NETWORK_SIGNING_KEY }}
+        run: node scripts/build-network.mjs build --source ../network --out ../dist-network
+      - name: Check the signature against the launcher's public key
+        working-directory: launcher
+        run: node scripts/build-network.mjs verify --out ../dist-network --config src-tauri/network.config.json
+      - name: Publish to the "network" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view network >/dev/null 2>&1; then
+            # --latest=false: el buscador de actualizaciones del launcher sigue
+            # viendo la última versión de Aureus, no esta release de datos.
+            gh release create network --latest=false --title "Red de servidores" \
+              --notes "Archivos de la red de servidores de Aureus. Los genera la Action Publish server network; no los edites a mano."
+          fi
+          # Primero los archivos y al final el índice firmado, para que ningún
+          # jugador vea un índice que apunte a archivos que aún no existen.
+          gh release upload network dist-network/assets/* --clobber
+          gh release upload network dist-network/network.json dist-network/network.json.sig --clobber
+          keep="$( (ls dist-network/assets; echo network.json; echo network.json.sig) )"
+          gh release view network --json assets --jq '.assets[].name' | while read -r name; do
+            if ! grep -qxF "$name" <<<"$keep"; then
+              gh release delete-asset network "$name" --yes
+            fi
+          done

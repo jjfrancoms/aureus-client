@@ -1,5 +1,16 @@
 # Changelog
 
+## Sin publicar
+
+- Red de servidores del owner: lista firmada con Ed25519, un manifiesto por servidor con SHA-512 y tamaño de cada archivo, y sincronización al pulsar Jugar (descarga lo nuevo, retira lo quitado, aparta los mods ajenos sin borrarlos y entra directo al servidor).
+- Personalización del launcher desde la red: nombre, color, logo, fondo y noticias.
+- Action `Publish server network` y generador `npm run network:build` que resuelven Modrinth, calculan hashes y firman.
+- Las instancias de servidores no aceptan instalar ni desactivar mods a mano.
+- RAM recomendada por servidor, que nunca supera la mitad de la memoria del equipo y avisa si no alcanza.
+- Descargas de la red en paralelo y preparación en segundo plano al abrir el launcher.
+- Modo red: con una red configurada se ocultan las herramientas generales; Ajustes → Herramientas avanzadas las muestra.
+- Orden de acciones: Biblioteca agrupa sus herramientas en Mantenimiento, Gestionar instancia y Problemas, sin el botón repetido de contenido; Perfil recomendado y Modos de juego pasan a Rendimiento; Importar skin pasa a Cuenta; la lista de tu red queda solo en Servidores.
+
 ## 0.4.0
 
 - Nueva interfaz monocromática glass para el launcher y los módulos dentro del juego.

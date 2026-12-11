@@ -1232,3 +1232,38 @@ body.sidebar-collapsed .quick-accounts { display:none; }
 .benchmark-result strong { display:block; font-size:15px; color:#f2f3f1; margin-bottom:6px; }
 .benchmark-result ul { margin:6px 0 0; padding-left:18px; }
 @media (max-width: 760px) { .benchmark-pickers { grid-template-columns:1fr; } }
+
+/* Red de servidores del owner */
+.network-panel { margin-top: 18px; border-color: color-mix(in srgb, var(--network-accent, var(--border)) 45%, var(--border)); }
+.network-server-list { display: grid; gap: 10px; margin-top: 14px; }
+.network-server { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px; border: 1px solid var(--border); border-left: 3px solid var(--server-accent, var(--network-accent, var(--border))); border-radius: 12px; background: var(--surface-2); }
+.network-server-icon { width: 52px; height: 52px; border-radius: 10px; display: grid; place-items: center; overflow: hidden; background: rgba(255,255,255,.06); font-weight: 800; font-size: 20px; }
+.network-server-icon img { width: 100%; height: 100%; object-fit: cover; }
+.network-server-copy { min-width: 0; display: grid; gap: 3px; }
+.network-server-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.network-server-copy small, .network-server-copy p { margin: 0; color: var(--muted); font-size: 12px; }
+.network-server-state { color: var(--server-accent, var(--network-accent, var(--muted))) !important; }
+.network-server .network-news { grid-column: 1 / -1; }
+.network-news { display: grid; gap: 8px; margin-top: 14px; }
+.network-news article { padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid var(--border); }
+.network-news strong { display: block; }
+.network-news small { color: var(--muted); font-size: 11px; }
+.network-news p { margin: 6px 0 0; color: #c9cec7; font-size: 13px; white-space: pre-line; }
+.brand-mark.has-logo { padding: 0; overflow: hidden; background: transparent; }
+.brand-mark.has-logo img { width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 640px) {
+  .network-server { grid-template-columns: 44px minmax(0, 1fr); }
+  .network-server > .primary { grid-column: 1 / -1; }
+}
+
+/* Modo red: los jugadores ven solo los servidores del owner */
+body:not(.has-network) .network-only { display: none; }
+body.network-mode .advanced-only { display: none !important; }
+.network-prefetch-status { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+
+/* Herramientas de Biblioteca agrupadas */
+.tool-group { padding-top: 14px; border-top: 1px solid var(--border); }
+.tool-group .panel-kicker { display: block; margin: 0 0 10px; }
+.tool-group .compact-actions { padding-top: 0; border-top: 0; }
+.tool-group + .tool-group { margin-top: 14px; }
+.recommended-profile { margin-top: 14px; }

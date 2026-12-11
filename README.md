@@ -19,6 +19,7 @@ Aureus es un mod cliente de código abierto para Minecraft Java 1.21.11 y un lau
 - Activar y desactivar mods, resource packs y shaders desde el launcher.
 - Modos de juego Bedwars, UHC y práctica con su propio HUD y keybinds.
 - Discord Rich Presence opcional y comparación de FPS antes y después de un cambio.
+- Red de servidores del owner: cada servidor publica sus mods, configs, packs, colores, logo y noticias en una lista firmada, y el launcher de los jugadores se sincroniza solo y entra directo. Guía: [docs/RED-DE-SERVIDORES.md](docs/RED-DE-SERVIDORES.md).
 
 ## Estado de autenticación
 
@@ -28,7 +29,7 @@ El inicio de sesión usa el flujo oficial de Microsoft con Authorization Code + 
 
 ## Integridad de descargas
 
-Toda descarga que hace el launcher se verifica antes de escribirse en disco: SHA-1 para los archivos oficiales de Minecraft, SHA-512 (o SHA-1 si es el único publicado) para los mods de Modrinth y SHA-256 para el runtime de Java. Si el origen no publica un hash, Aureus no instala el archivo. Los recursos integrados en la compilación, como Fabric Installer, están fijados por SHA-256 en `launcher/scripts/prepare-embedded-assets.mjs`.
+Toda descarga que hace el launcher se verifica antes de escribirse en disco: SHA-1 para los archivos oficiales de Minecraft, SHA-512 (o SHA-1 si es el único publicado) para los mods de Modrinth y SHA-256 para el runtime de Java. Si el origen no publica un hash, Aureus no instala el archivo. Los archivos de la red de servidores se verifican por SHA-512 y su lista está firmada con Ed25519; la clave pública va dentro del launcher (`launcher/src-tauri/network.config.json`). Los recursos integrados en la compilación, como Fabric Installer, están fijados por SHA-256 en `launcher/scripts/prepare-embedded-assets.mjs`.
 
 ## Instalación
 
