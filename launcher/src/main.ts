@@ -33,6 +33,10 @@ type BenchmarkComparison = { fpsDelta: number; fpsPercent: number; lowDelta: num
 type JavaPreset = { id: string; label: string; memoryMb: number; jvmArgs: string[]; description: string };
 type LogFile = { id: string; label: string; kind: string; modified: number; size: number };
 type LogContent = { id: string; label: string; text: string; truncated: boolean; size: number };
+type NewsItem = { title: string; body: string; date: string };
+type NetworkServer = { id: string; instanceId: string; name: string; description: string; address: string; minecraft: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; fileCount: number; synced: boolean };
+type NetworkOverview = { configured: boolean; fromCache: boolean; error: string | null; name: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; servers: NetworkServer[] };
+type NetworkSyncResult = { instanceId: string; name: string; address: string; minecraft: string; downloaded: number; unchanged: number; removed: number; disabled: string[] };
 type ViewName = "home" | "instances" | "servers" | "performance" | "skins" | "account" | "settings";
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -59,6 +63,8 @@ let gameLaunchInProgress = false;
 let backgroundObjectUrl: string | null = null;
 let skinObjectUrl: string | null = null;
 let pendingServer: SavedServer | null = null;
+let network: NetworkOverview | null = null;
+let networkSyncInProgress = false;
 
 async function installPendingUpdate() {
   if (!pendingUpdate || updateInProgress) return;
@@ -325,6 +331,206 @@ async function installMod() {
   }
 }
 
+// ── Red de servidores del owner ─────────────────────────────────────────────
+// Cuando el launcher trae una red configurada, PLAY entra al servidor elegido
+// después de sincronizar sus mods; las instancias personales siguen
+// disponibles desde Biblioteca.
+const SAFE_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function preferredNetworkServer(): NetworkServer | null {
+  if (!network?.configured || !network.servers.length) return null;
+  const selected = network.servers.find(server => server.instanceId === selectedInstanceId);
+  if (selected) return selected;
+  const saved = localStorage.getItem("aureus.networkServer");
+  return network.servers.find(server => server.id === saved) ?? network.servers[0];
+}
+
+function networkModeActive() {
+  return Boolean(preferredNetworkServer()) && (selectedInstanceId.startsWith("server-") || localStorage.getItem("aureus.mode") !== "personal");
+}
+
+function rememberPersonalMode() {
+  localStorage.setItem("aureus.mode", "personal");
+  updateNetworkStage();
+}
+
+function updateNetworkStage() {
+  const server = networkModeActive() ? preferredNetworkServer() : null;
+  const title = el(".stage-placeholder strong");
+  const subtitle = el(".stage-placeholder span");
+  if (server) {
+    title.textContent = server.name;
+    subtitle.textContent = `${server.address} · tus mods se actualizan al jugar`;
+  } else {
+    title.textContent = network?.configured && network.name ? network.name : "Aureus";
+    subtitle.textContent = "Optimizado. Verificado. Listo.";
+  }
+}
+
+function applyNetworkBranding(overview: NetworkOverview) {
+  const root = document.documentElement;
+  if (overview.accent && SAFE_COLOR.test(overview.accent)) root.style.setProperty("--network-accent", overview.accent);
+  else root.style.removeProperty("--network-accent");
+  if (overview.name) {
+    el(".brand-name").textContent = overview.name.toUpperCase();
+    document.title = overview.name;
+  }
+  const mark = el(".brand-mark");
+  if (overview.logo) {
+    const image = Object.assign(document.createElement("img"), { src: overview.logo, alt: "" });
+    mark.replaceChildren(image);
+    mark.classList.add("has-logo");
+  }
+  // La portada del owner solo se usa si el jugador no puso una propia.
+  const background = el<HTMLImageElement>("#custom-background");
+  if (overview.background && background.hidden) {
+    background.src = overview.background;
+    background.hidden = false;
+    background.dataset.network = "true";
+    el(".launcher-stage").classList.add("has-media");
+  }
+}
+
+function newsList(items: NewsItem[]) {
+  const list = document.createElement("div");
+  list.className = "network-news";
+  for (const item of items.slice(0, 5)) {
+    const entry = document.createElement("article");
+    const heading = Object.assign(document.createElement("strong"), { textContent: item.title });
+    const date = Object.assign(document.createElement("small"), { textContent: item.date });
+    const body = Object.assign(document.createElement("p"), { textContent: item.body });
+    entry.append(heading, date, body);
+    list.append(entry);
+  }
+  return list;
+}
+
+function networkCard(server: NetworkServer) {
+  const card = document.createElement("article");
+  card.className = "network-server";
+  if (server.accent && SAFE_COLOR.test(server.accent)) card.style.setProperty("--server-accent", server.accent);
+  const icon = document.createElement("div");
+  icon.className = "network-server-icon";
+  if (server.logo) icon.append(Object.assign(document.createElement("img"), { src: server.logo, alt: "" }));
+  else icon.textContent = server.name.slice(0, 1).toUpperCase();
+  const copy = document.createElement("div");
+  copy.className = "network-server-copy";
+  copy.append(
+    Object.assign(document.createElement("strong"), { textContent: server.name }),
+    Object.assign(document.createElement("small"), { textContent: `${server.address} · Minecraft ${server.minecraft} · ${server.fileCount} archivos` }),
+  );
+  if (server.description) copy.append(Object.assign(document.createElement("p"), { textContent: server.description }));
+  const state = Object.assign(document.createElement("small"), {
+    className: "network-server-state",
+    textContent: server.synced ? "Instalado · se comprueba al jugar" : "Se descargará al jugar por primera vez",
+  });
+  copy.append(state);
+  const play = Object.assign(document.createElement("button"), { className: "primary", textContent: "Jugar" });
+  play.addEventListener("click", () => void playNetworkServer(server));
+  card.append(icon, copy, play);
+  void invoke<ServerStatus>("ping_server", { address: server.address }).then(status => {
+    state.textContent = status.online
+      ? `En línea · ${status.playersOnline}/${status.playersMax} jugadores${status.latencyMs !== null ? ` · ${status.latencyMs} ms` : ""}`
+      : state.textContent;
+  }).catch(() => undefined);
+  if (server.news.length) card.append(newsList(server.news));
+  return card;
+}
+
+function renderNetwork(overview: NetworkOverview) {
+  for (const id of ["#network-home", "#network-servers"]) {
+    const panel = el(id);
+    panel.hidden = !overview.configured;
+    if (!overview.configured) continue;
+    const heading = document.createElement("div");
+    heading.className = "panel-title";
+    const title = document.createElement("div");
+    title.append(
+      Object.assign(document.createElement("span"), { className: "panel-kicker", textContent: overview.fromCache ? "SIN CONEXIÓN · ÚLTIMA LISTA VERIFICADA" : "SERVIDORES OFICIALES" }),
+      Object.assign(document.createElement("h3"), { textContent: overview.name || "Red de servidores" }),
+    );
+    heading.append(title);
+    const content: HTMLElement[] = [heading];
+    if (overview.error) {
+      content.push(Object.assign(document.createElement("p"), { className: "muted-copy", textContent: overview.error }));
+    } else {
+      const list = document.createElement("div");
+      list.className = "network-server-list";
+      list.append(...overview.servers.map(networkCard));
+      content.push(list);
+      if (id === "#network-home" && overview.news.length) content.push(newsList(overview.news));
+    }
+    panel.replaceChildren(...content);
+  }
+}
+
+async function refreshNetwork() {
+  try {
+    network = await invoke<NetworkOverview>("network_overview");
+    renderNetwork(network);
+    if (network.configured && !network.error) applyNetworkBranding(network);
+  } catch (error) {
+    console.warn("No se pudo cargar la red de servidores", error);
+  }
+  updateNetworkStage();
+}
+
+async function playNetworkServer(server: NetworkServer) {
+  if (networkSyncInProgress || launchRequestInProgress || installInProgress) {
+    showToast("Aureus ya está procesando esta acción.", "error");
+    return;
+  }
+  try {
+    minecraftSession = await invoke<MinecraftSession | null>("ensure_active_session");
+    if (minecraftSession) applyMinecraftSession(minecraftSession);
+  } catch { minecraftSession = null; }
+  if (!minecraftSession) {
+    showToast("Inicia sesión con Microsoft para poder jugar.", "error");
+    switchView("account");
+    return;
+  }
+  networkSyncInProgress = true;
+  localStorage.setItem("aureus.networkServer", server.id);
+  localStorage.setItem("aureus.mode", "network");
+  switchView("home");
+  all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
+  el("#launch-progress").hidden = false;
+  el<HTMLButtonElement>("#cancel-launch").hidden = false;
+  showNotice(`Actualizando ${server.name}…`);
+  let ready = false;
+  try {
+    const result = await invoke<NetworkSyncResult>("sync_network_server", { id: server.id });
+    selectedInstanceId = result.instanceId;
+    selectedMinecraftVersion = result.minecraft;
+    const changes = [
+      result.downloaded ? `${result.downloaded} descargados` : "",
+      result.removed ? `${result.removed} retirados` : "",
+      result.disabled.length ? `${result.disabled.length} mods tuyos apartados en mods-desactivados` : "",
+    ].filter(Boolean);
+    showNotice(`${result.name} está al día${changes.length ? `: ${changes.join(", ")}` : ""}.`, "success");
+    pendingServer = { id: server.id, name: result.name, address: result.address };
+    ready = true;
+  } catch (error) {
+    showNotice(`No se pudo actualizar ${server.name}: ${String(error)}`, "error");
+    el("#launch-stage").textContent = "No se pudo actualizar";
+    el("#launch-detail").textContent = String(error);
+  } finally {
+    networkSyncInProgress = false;
+    el<HTMLButtonElement>("#cancel-launch").hidden = true;
+    all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
+  }
+  if (ready) {
+    updateNetworkStage();
+    await requestMinecraftLaunch();
+  }
+}
+
+async function playFromHome() {
+  const server = networkModeActive() ? preferredNetworkServer() : null;
+  if (server) await playNetworkServer(server);
+  else await requestMinecraftLaunch();
+}
+
 async function requestMinecraftLaunch() {
   if (launchRequestInProgress || installInProgress) {
     showToast("Aureus ya está procesando esta acción.", "error");
@@ -487,6 +693,7 @@ async function loadVersionCatalog() {
     selector.disabled = true;
     try {
       const version = await invoke<string>("select_version", { version: selector.value });
+      rememberPersonalMode();
       selectedMinecraftVersion = version;
       selectedInstanceId = version;
       await refreshManagedInstances(version);
@@ -1001,7 +1208,7 @@ function updateProfile(profile: string) {
   };
   const [renderDistance, simulationDistance, targetFps] = tuning[profile] ?? tuning.balanced;
   void invoke("sync_client_config", { instanceId: selectedInstanceId, profile: profile.toUpperCase(), renderDistance, simulationDistance, targetFps });
-  void invoke("apply_profile_content_policy", { instanceId: selectedInstanceId, profile }).catch(error =>
+  if (!selectedInstanceId.startsWith("server-")) void invoke("apply_profile_content_policy", { instanceId: selectedInstanceId, profile }).catch(error =>
     showNotice(`No se pudo ajustar el contenido del perfil: ${String(error)}`, "error"));
   if (activeInstance) {
     activeInstance.profile = profile.toUpperCase();
@@ -1015,7 +1222,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // services may fail, but they must never leave the launcher unresponsive.
   all(".nav-item").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view as ViewName)));
   all(".install-action").forEach(button => button.addEventListener("click", installMod));
-  all(".play-action").forEach(button => button.addEventListener("click", requestMinecraftLaunch));
+  all(".play-action").forEach(button => button.addEventListener("click", () => void playFromHome()));
   el("#account-menu").addEventListener("click", () => switchView("account"));
   all<HTMLElement>("[data-open-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.openView as ViewName)));
   const sidebarCollapsed = localStorage.getItem("aureus.sidebarCollapsed") === "true";
@@ -1145,6 +1352,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     try {
       const version = await invoke<string>("select_managed_instance", { id });
       selectedInstanceId = id;
+      if (!id.startsWith("server-")) rememberPersonalMode();
       selectedMinecraftVersion = version;
       await refreshManagedInstances(id);
       el<HTMLSelectElement>("#minecraft-version").value = version;
@@ -1244,6 +1452,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   try {
     displayBackground(await loadAsset("home-background"));
+    void refreshNetwork();
     const savedSkin = await loadAsset("local-skin");
     if (savedSkin) displaySkin(savedSkin, localStorage.getItem("aureus.skinName") ?? "Skin importada");
   } catch (error) {
