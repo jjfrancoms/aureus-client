@@ -26,7 +26,12 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew build
+      - name: Build Minecraft client
+        run: ./gradlew build
+        if: runner.os != 'Windows'
+      - name: Build Minecraft client (Windows)
+        run: .\gradlew.bat build
+        if: runner.os == 'Windows'
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -49,7 +54,7 @@ jobs:
           releaseBody: |
             Descarga gratuita de Aureus para macOS y Windows. Incluye actualización automática firmada.
 
-            Windows installers for this open-source project use free code signing provided by [SignPath Foundation](https://signpath.org/) once project approval and CI integration are complete. Builds are produced from the public tagged source by this repository's GitHub Actions workflow.
+            Installers are not yet signed with an operating-system code signing certificate, so Windows SmartScreen or macOS Gatekeeper may warn on install. Automatic updates are signed with the Tauri updater key and verified before installation. Builds are produced from the public tagged source by this repository's GitHub Actions workflow.
           releaseDraft: true
           prerelease: false
       - uses: actions/upload-artifact@v4
