@@ -1,0 +1,5 @@
+{
+  "name": "Red de prueba",
+  "branding": { "accent": "#f5b942", "logo": "branding/logo.png" },
+  "news": [{ "title": "Hola", "body": "Noticia de prueba", "date": "2026-12-11" }]
+}

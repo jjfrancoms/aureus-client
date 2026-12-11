@@ -9,7 +9,11 @@
     "prepare-assets": "node scripts/prepare-embedded-assets.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
-    "tauri:build:local": "tauri build --config src-tauri/tauri.local.conf.json"
+    "tauri:build:local": "tauri build --config src-tauri/tauri.local.conf.json",
+    "network:keygen": "node scripts/build-network.mjs keygen",
+    "network:build": "node scripts/build-network.mjs build --source ../network --out ../dist-network",
+    "network:verify": "node scripts/build-network.mjs verify --out ../dist-network",
+    "network:test": "node --test scripts/network.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

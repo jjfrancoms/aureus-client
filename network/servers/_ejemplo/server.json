@@ -1,0 +1,19 @@
+{
+  "name": "Survival",
+  "description": "Copia esta carpeta, quítale el guion bajo (por ejemplo servers/survival) y edítala.",
+  "address": "play.miservidor.net",
+  "minecraft": "1.21.11",
+  "loader": { "type": "fabric", "version": "0.19.3" },
+  "includeAureusMod": true,
+  "exclusiveMods": true,
+  "modrinth": [
+    { "project": "fabric-api", "version": "latest" },
+    { "project": "sodium", "version": "latest" }
+  ],
+  "branding": {
+    "accent": "#3fb68b",
+    "logo": null,
+    "background": null
+  },
+  "news": []
+}

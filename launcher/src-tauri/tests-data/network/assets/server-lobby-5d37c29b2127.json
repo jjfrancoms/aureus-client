@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "id": "lobby",
+  "minecraft": "1.21.11",
+  "loader": {
+    "type": "fabric",
+    "version": "0.19.3"
+  },
+  "includeAureusMod": true,
+  "exclusiveMods": true,
+  "files": [
+    {
+      "path": "config/opciones.properties",
+      "url": "https://github.com/jjfrancoms/aureus-client/releases/download/network/lobby--7a604b48456e--config__opciones.properties",
+      "size": 10,
+      "sha512": "7a604b48456e9d73ef2dfa637f1f8ff8694d3c0df5d5417cda6f94518418304746f2ecb08320abe3841715c7abb535abef9e9bab75abfcc6b479a9294c194ef5",
+      "mode": "once",
+      "source": "defaults"
+    },
+    {
+      "path": "mods/fabric-api-0.141.6.jar",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/fabric-api.jar",
+      "size": 20,
+      "sha512": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "mode": "always",
+      "source": "modrinth:P7dR8mSH@0.141.6"
+    },
+    {
+      "path": "mods/propio.jar",
+      "url": "https://github.com/jjfrancoms/aureus-client/releases/download/network/lobby--4ae873673dc8--mods__propio.jar",
+      "size": 15,
+      "sha512": "4ae873673dc83d05ab54e7e4ce15197a7c37c419fab51ba118e8ff86978275efa971fc9b24b0b702e8b52ddc55f0a563cc56052fc6f0fc13663aba71ee494a8e",
+      "mode": "always",
+      "source": "files"
+    },
+    {
+      "path": "mods/sodium-0.7.0.jar",
+      "url": "https://cdn.modrinth.com/data/AANobbMI/sodium-0.7.0.jar",
+      "size": 10,
+      "sha512": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "mode": "always",
+      "source": "modrinth:sodium@0.7.0"
+    }
+  ]
+}

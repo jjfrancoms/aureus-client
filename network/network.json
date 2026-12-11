@@ -1,0 +1,15 @@
+{
+  "name": "Mi Red",
+  "branding": {
+    "accent": "#f5b942",
+    "logo": null,
+    "background": null
+  },
+  "news": [
+    {
+      "title": "Bienvenido",
+      "body": "Edita network/network.json para cambiar el nombre, el color y las noticias del launcher.",
+      "date": "2026-12-11"
+    }
+  ]
+}

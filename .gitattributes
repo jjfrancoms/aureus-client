@@ -1,0 +1,3 @@
+# Las muestras firmadas deben conservar sus bytes exactos en todos los sistemas.
+launcher/src-tauri/tests-data/** -text
+launcher/scripts/fixtures/** -text
