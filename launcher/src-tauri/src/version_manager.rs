@@ -1,7 +1,7 @@
 use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
-use sha2::Sha256;
+use sha2::{Sha256, Sha512};
 use std::io::{self, Write};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -72,6 +72,54 @@ pub fn download_metrics() -> DownloadMetrics {
 pub struct DownloadFile {
     pub sha1: String,
     pub url: String,
+}
+
+/// Hash obligatorio para cualquier descarga. Aureus no escribe en disco un
+/// archivo descargado si el origen no publicó un hash verificable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExpectedHash {
+    Sha1(String),
+    Sha512(String),
+}
+
+impl ExpectedHash {
+    pub fn sha1(value: &str) -> Result<Self, String> {
+        let value = value.trim().to_ascii_lowercase();
+        if value.len() == 40 && value.chars().all(|c| c.is_ascii_hexdigit()) {
+            Ok(Self::Sha1(value))
+        } else {
+            Err("El origen no publicó un hash SHA-1 válido; la descarga se canceló".into())
+        }
+    }
+
+    pub fn sha512(value: &str) -> Result<Self, String> {
+        let value = value.trim().to_ascii_lowercase();
+        if value.len() == 128 && value.chars().all(|c| c.is_ascii_hexdigit()) {
+            Ok(Self::Sha512(value))
+        } else {
+            Err("El origen no publicó un hash SHA-512 válido; la descarga se canceló".into())
+        }
+    }
+
+    /// Prefiere SHA-512 y usa SHA-1 solo si es el único publicado.
+    pub fn from_hashes(hashes: &HashMap<String, String>, label: &str) -> Result<Self, String> {
+        if let Some(value) = hashes.get("sha512") {
+            return Self::sha512(value);
+        }
+        if let Some(value) = hashes.get("sha1") {
+            return Self::sha1(value);
+        }
+        Err(format!(
+            "{label} no publicó ningún hash; Aureus no instala archivos sin verificar"
+        ))
+    }
+
+    pub fn matches(&self, bytes: &[u8]) -> bool {
+        match self {
+            Self::Sha1(expected) => sha1_hex(bytes) == *expected,
+            Self::Sha512(expected) => format!("{:x}", Sha512::digest(bytes)) == *expected,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -641,6 +689,7 @@ pub async fn install_modrinth_projects(
             .or_else(|| chosen.files.first())
             .ok_or_else(|| format!("{project} no publicó un archivo descargable"))?;
         validate_download_filename(&file.filename)?;
+        ExpectedHash::from_hashes(&file.hashes, &file.filename)?;
         selected.push((project, file.clone()));
     }
     let wanted: HashSet<_> = selected
@@ -675,9 +724,11 @@ pub async fn install_modrinth_projects(
     let results = stream::iter(downloads.into_iter().map(|(_, file)| {
         let client = client.clone();
         let destination = stage.join(&file.filename);
-        let sha1 = file.hashes.get("sha1").cloned().unwrap_or_default();
         let url = file.url.clone();
-        async move { verified_download(&client, &url, &sha1, &destination).await }
+        async move {
+            let expected = ExpectedHash::from_hashes(&file.hashes, &file.filename)?;
+            verified_download(&client, &url, &expected, &destination).await
+        }
     }))
     .buffer_unordered(6)
     .collect::<Vec<_>>()
@@ -767,11 +818,11 @@ fn sha1_hex(bytes: &[u8]) -> String {
 async fn verified_download(
     client: &reqwest::Client,
     url: &str,
-    sha1: &str,
+    expected: &ExpectedHash,
     destination: &Path,
 ) -> Result<bool, String> {
     if let Ok(existing) = fs::read(destination) {
-        if sha1.is_empty() || sha1_hex(&existing) == sha1 {
+        if expected.matches(&existing) {
             return Ok(false);
         }
     }
@@ -824,7 +875,7 @@ async fn verified_download(
     }
     output.flush().map_err(|e| e.to_string())?;
     let bytes = fs::read(&temporary).map_err(|e| e.to_string())?;
-    if !sha1.is_empty() && sha1_hex(&bytes) != sha1 {
+    if !expected.matches(&bytes) {
         let _ = fs::remove_file(&temporary);
         return Err(format!("Hash inválido al descargar {url}"));
     }
@@ -895,7 +946,13 @@ pub async fn install_official_version(
         .ok_or_else(|| format!("Minecraft {version} no existe en el catálogo oficial"))?;
     let version_dir = minecraft.join("versions").join(version);
     let version_json = version_dir.join(format!("{version}.json"));
-    verified_download(client, &entry.url, &entry.sha1, &version_json).await?;
+    verified_download(
+        client,
+        &entry.url,
+        &ExpectedHash::sha1(&entry.sha1)?,
+        &version_json,
+    )
+    .await?;
     let meta: VersionMeta =
         serde_json::from_slice(&fs::read(&version_json).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
@@ -904,7 +961,7 @@ pub async fn install_official_version(
         verified_download(
             client,
             &meta.downloads.client.url,
-            &meta.downloads.client.sha1,
+            &ExpectedHash::sha1(&meta.downloads.client.sha1)?,
             &client_jar,
         )
         .await?,
@@ -926,7 +983,10 @@ pub async fn install_official_version(
     let results = stream::iter(library_files.into_iter().map(|file| {
         let client = client.clone();
         let destination = library_root.join(&file.path);
-        async move { verified_download(&client, &file.url, &file.sha1, &destination).await }
+        async move {
+            let expected = ExpectedHash::sha1(&file.sha1)?;
+            verified_download(&client, &file.url, &expected, &destination).await
+        }
     }))
     .buffer_unordered(8)
     .collect::<Vec<_>>()
@@ -942,7 +1002,7 @@ pub async fn install_official_version(
         verified_download(
             client,
             &meta.asset_index.url,
-            &meta.asset_index.sha1,
+            &ExpectedHash::sha1(&meta.asset_index.sha1)?,
             &index_path,
         )
         .await?,
@@ -956,14 +1016,17 @@ pub async fn install_official_version(
     let object_root = minecraft.join("assets/objects");
     let results = stream::iter(index.objects.into_values().map(|object| {
         let client = client.clone();
-        let prefix = &object.hash[..2];
+        let prefix = object.hash.get(..2).unwrap_or("00");
         let url = format!(
             "https://resources.download.minecraft.net/{prefix}/{}",
             object.hash
         );
         let destination = object_root.join(prefix).join(&object.hash);
         let hash = object.hash;
-        async move { verified_download(&client, &url, &hash, &destination).await }
+        async move {
+            let expected = ExpectedHash::sha1(&hash)?;
+            verified_download(&client, &url, &expected, &destination).await
+        }
     }))
     .buffer_unordered(16)
     .collect::<Vec<_>>()
@@ -1038,6 +1101,28 @@ mod tests {
         assert_eq!(fs::read(mods.join("old.jar")).unwrap(), b"old");
         assert!(!rollback.exists());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn downloads_require_a_valid_published_hash() {
+        assert!(ExpectedHash::sha1("").is_err());
+        assert!(ExpectedHash::sha1("abc").is_err());
+        assert!(ExpectedHash::sha1(&"z".repeat(40)).is_err());
+        let empty_sha1 = "da39a3ee5e6b4b0d3255bfef95601890afd80709";
+        assert!(ExpectedHash::sha1(empty_sha1).unwrap().matches(b""));
+        assert!(!ExpectedHash::sha1(empty_sha1).unwrap().matches(b"x"));
+        let mut hashes = HashMap::new();
+        assert!(ExpectedHash::from_hashes(&hashes, "mod.jar").is_err());
+        hashes.insert("sha1".to_string(), empty_sha1.to_string());
+        assert!(matches!(
+            ExpectedHash::from_hashes(&hashes, "mod.jar").unwrap(),
+            ExpectedHash::Sha1(_)
+        ));
+        let empty_sha512 = format!("{:x}", Sha512::digest(b""));
+        hashes.insert("sha512".to_string(), empty_sha512);
+        let preferred = ExpectedHash::from_hashes(&hashes, "mod.jar").unwrap();
+        assert!(matches!(preferred, ExpectedHash::Sha512(_)));
+        assert!(preferred.matches(b""));
     }
 
     #[test]

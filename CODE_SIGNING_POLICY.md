@@ -1,14 +1,17 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/).
+## Current status
 
-## Scope
+Aureus installers are not signed with an operating-system code signing
+certificate (Windows Authenticode or Apple Developer ID). The application to
+the SignPath Foundation program was not approved, so Windows SmartScreen and
+macOS Gatekeeper may warn when installing. If a signing provider approves the
+project in the future, only release artifacts built from a public `v*` tag by
+the repository's GitHub Actions workflow will be eligible for signing.
 
-Only release artifacts built from a public `v*` tag by the repository's GitHub
-Actions workflow are eligible for signing. Windows signing will become active
-after SignPath approves Aureus and the CI integration is configured. Tauri
-updater artifacts are independently signed and verified before installation.
+Tauri updater artifacts are independently signed with the updater key stored
+in GitHub Secrets, and the launcher verifies that signature before installing
+an update.
 
 ## Roles
 
@@ -25,6 +28,8 @@ code-signing request requires explicit approval by the approver.
 - Official downloads: <https://github.com/jjfrancoms/aureus-client/releases>
 - Privacy policy: [`PRIVACY.md`](PRIVACY.md)
 
-The launcher verifies cryptographic hashes for Minecraft, Java and managed mod
-downloads. It preserves a local manifest of Aureus-managed content and does not
-silently delete files installed manually by the user.
+The launcher verifies a published cryptographic hash for every file it
+downloads (Minecraft, Java and managed mods) and refuses files whose source
+publishes no hash. Build-time assets are pinned by SHA-256. The launcher keeps
+a local manifest of Aureus-managed content and does not silently delete files
+installed manually by the user.
