@@ -436,7 +436,9 @@ function networkCard(server: NetworkServer) {
 }
 
 function applyNetworkMode() {
-  const configured = Boolean(network?.configured);
+  // Solo entra en modo red cuando hay una lista verificada con servidores; si
+  // la red aún no se publicó o no carga, el launcher sigue en modo normal.
+  const configured = Boolean(network?.configured && !network.error && network.servers.length);
   document.body.classList.toggle("has-network", configured);
   document.body.classList.toggle("network-mode", configured && localStorage.getItem("aureus.advancedTools") !== "true");
 }
