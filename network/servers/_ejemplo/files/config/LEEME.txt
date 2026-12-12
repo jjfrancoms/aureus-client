@@ -1,0 +1,1 @@
+Archivos de config/ que siempre deben ser iguales a los tuyos.
