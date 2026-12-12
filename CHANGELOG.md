@@ -1,5 +1,16 @@
 # Changelog
 
+## Sin publicar
+
+- Red de servidores del owner: lista firmada con Ed25519, un manifiesto por servidor con SHA-512 y tamaño de cada archivo, y sincronización al pulsar Jugar (descarga lo nuevo, retira lo quitado, aparta los mods ajenos sin borrarlos y entra directo al servidor).
+- Personalización del launcher desde la red: nombre, color, logo, fondo y noticias.
+- Action `Publish server network` y generador `npm run network:build` que resuelven Modrinth, calculan hashes y firman.
+- Las instancias de servidores no aceptan instalar ni desactivar mods a mano.
+- RAM recomendada por servidor, que nunca supera la mitad de la memoria del equipo y avisa si no alcanza.
+- Descargas de la red en paralelo y preparación en segundo plano al abrir el launcher.
+- Modo red: con una red configurada se ocultan las herramientas generales; Ajustes → Herramientas avanzadas las muestra.
+- Orden de acciones: Biblioteca agrupa sus herramientas en Mantenimiento, Gestionar instancia y Problemas, sin el botón repetido de contenido; Perfil recomendado y Modos de juego pasan a Rendimiento; Importar skin pasa a Cuenta; la lista de tu red queda solo en Servidores.
+
 ## 0.4.0
 
 - Nueva interfaz monocromática glass para el launcher y los módulos dentro del juego.
@@ -10,6 +21,14 @@
 - Gestor de mods por versión con dependencias, manifiesto propio y preservación de contenido manual.
 - Recomendaciones por RAM, CPU, GPU y batería; telemetría y benchmark A/B.
 - Verificación de integridad, limpieza segura, política de firma y CI para Windows/macOS.
+- Hash obligatorio en toda descarga y Fabric Installer fijado por SHA-256.
+- Visor de registros y cierres con copia en un clic.
+- Ajustes de Java con presets y argumentos JVM validados (los perfiles importados ya no pueden ejecutar programas).
+- Varias cuentas Microsoft con cambio rápido y renovación de sesión.
+- Lista de servidores con ping y entrada directa.
+- Resource packs y shaders se activan de verdad desde el launcher.
+- Modos de juego Bedwars, UHC y práctica con HUD y keybinds propios.
+- Discord Rich Presence opcional y comparación de FPS antes/después.
 
 ## 0.3.9
 

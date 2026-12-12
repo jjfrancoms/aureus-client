@@ -15,7 +15,7 @@ type SelectedVersionStatus = { version: string; prepared: boolean; mode: string;
 type ContentEntry = { name: string; kind: string; enabled: boolean; size: number; sha256: string };
 type HardwareProfile = { memoryMb: number; cpuThreads: number; recommendedMemoryMb: number; profile: string; renderDistance: number; simulationDistance: number; gpuName: string; onBattery: boolean; operatingSystem: string };
 type CrashAnalysis = { detected: boolean; summary: string; suspectedMods: string[]; actions: string[] };
-type StoredAccount = { username: string; uuid: string; active: boolean };
+type StoredAccount = { username: string; uuid: string; active: boolean; ready: boolean };
 type ModrinthHit = { project_id: string; slug: string; title: string; description: string; downloads: number; icon_url?: string };
 type BenchmarkReport = { available: boolean; averageFps: number; onePercentLow: number; memoryUsedMb: number; samples: number; recommendation: string };
 type BackupEntry = { path: string; createdAt: number; size: number };
@@ -24,15 +24,28 @@ type DownloadMetrics = { downloadedBytes: number; totalBytes: number; bytesPerSe
 type SystemTelemetry = { processCpuPercent: number; processMemoryMb: number; gpuName: string; onBattery: boolean; thermalState: string };
 type ModImpactReport = { modCount: number; totalSizeMb: number; likelyVisualCost: string[]; largeFiles: string[]; recommendation: string };
 type ManagedInstance = { id: string; name: string; minecraftVersion: string; memoryMb: number; resolutionWidth: number; resolutionHeight: number; javaPath: string | null; jvmArgs: string[]; profile: string; createdAt: number };
-type ViewName = "home" | "instances" | "performance" | "skins" | "account" | "settings";
+type SavedServer = { id: string; name: string; address: string };
+type ServerStatus = { online: boolean; latencyMs: number | null; version: string; playersOnline: number; playersMax: number; motd: string; favicon: string | null; error: string | null };
+type GameMode = { id: string; label: string; description: string; customized: boolean; keybindCount: number; active: boolean };
+type DiscordStatus = { available: boolean; enabled: boolean; showServer: boolean };
+type BenchmarkEntry = { id: string; label: string; measuredAt: number; averageFps: number; onePercentLow: number; memoryUsedMb: number; samples: number; memoryMb: number; enabledMods: number; mode: string | null; profile: string };
+type BenchmarkComparison = { fpsDelta: number; fpsPercent: number; lowDelta: number; lowPercent: number; memoryDelta: number; verdict: string; warnings: string[]; changes: string[] };
+type JavaPreset = { id: string; label: string; memoryMb: number; jvmArgs: string[]; description: string };
+type LogFile = { id: string; label: string; kind: string; modified: number; size: number };
+type LogContent = { id: string; label: string; text: string; truncated: boolean; size: number };
+type NewsItem = { title: string; body: string; date: string };
+type NetworkServer = { id: string; instanceId: string; name: string; description: string; address: string; minecraft: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; fileCount: number; synced: boolean };
+type NetworkOverview = { configured: boolean; fromCache: boolean; error: string | null; name: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; servers: NetworkServer[] };
+type NetworkSyncResult = { instanceId: string; name: string; address: string; minecraft: string; downloaded: number; unchanged: number; removed: number; disabled: string[]; memoryMb: number; memoryWarning: string | null };
+type ViewName = "home" | "instances" | "servers" | "performance" | "account" | "settings";
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const all = <T extends HTMLElement>(selector: string) => [...document.querySelectorAll<T>(selector)];
 const pageCopy: Record<ViewName, [string, string]> = {
   home: ["Inicio", "Prepara Minecraft para jugar con Aureus."],
   instances: ["Instancias", "Administra Aureus y su instalación de Minecraft."],
+  servers: ["Servidores", "Comprueba tus servidores y entra directo."],
   performance: ["Rendimiento", "Prioriza fluidez, equilibrio o calidad visual."],
-  skins: ["Skins", "Importa y previsualiza apariencias para Minecraft."],
   account: ["Cuenta", "Gestiona Microsoft, la licencia y el acceso sin conexión."],
   settings: ["Ajustes", "Configura tu cuenta y las preferencias del launcher."],
 };
@@ -48,6 +61,10 @@ let launchRequestInProgress = false;
 let gameLaunchInProgress = false;
 let backgroundObjectUrl: string | null = null;
 let skinObjectUrl: string | null = null;
+let pendingServer: SavedServer | null = null;
+let network: NetworkOverview | null = null;
+let networkSyncInProgress = false;
+let networkPrefetch: Promise<unknown> | null = null;
 
 async function installPendingUpdate() {
   if (!pendingUpdate || updateInProgress) return;
@@ -210,8 +227,6 @@ function displaySkin(blob: Blob | null, name = "Skin importada") {
   canvas.style.backgroundImage = `url(${skinObjectUrl})`;
   canvas.classList.add("has-skin");
   el("#skin-name").textContent = name;
-  el("#skin-library").textContent = name;
-  el("#skin-library").classList.add("has-item");
 }
 
 function showNotice(message: string, tone: "neutral" | "success" | "error" = "neutral") {
@@ -314,6 +329,240 @@ async function installMod() {
   }
 }
 
+// ── Red de servidores del owner ─────────────────────────────────────────────
+// Cuando el launcher trae una red configurada, PLAY entra al servidor elegido
+// después de sincronizar sus mods; las instancias personales siguen
+// disponibles desde Biblioteca.
+const SAFE_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+function preferredNetworkServer(): NetworkServer | null {
+  if (!network?.configured || !network.servers.length) return null;
+  const selected = network.servers.find(server => server.instanceId === selectedInstanceId);
+  if (selected) return selected;
+  const saved = localStorage.getItem("aureus.networkServer");
+  return network.servers.find(server => server.id === saved) ?? network.servers[0];
+}
+
+function networkModeActive() {
+  return Boolean(preferredNetworkServer()) && (selectedInstanceId.startsWith("server-") || localStorage.getItem("aureus.mode") !== "personal");
+}
+
+function rememberPersonalMode() {
+  localStorage.setItem("aureus.mode", "personal");
+  updateNetworkStage();
+}
+
+function updateNetworkStage() {
+  const server = networkModeActive() ? preferredNetworkServer() : null;
+  const title = el(".stage-placeholder strong");
+  const subtitle = el(".stage-placeholder span");
+  if (server) {
+    title.textContent = server.name;
+    subtitle.textContent = `${server.address} · tus mods se actualizan al jugar`;
+  } else {
+    title.textContent = network?.configured && network.name ? network.name : "Aureus";
+    subtitle.textContent = "Optimizado. Verificado. Listo.";
+  }
+}
+
+function applyNetworkBranding(overview: NetworkOverview) {
+  const root = document.documentElement;
+  if (overview.accent && SAFE_COLOR.test(overview.accent)) root.style.setProperty("--network-accent", overview.accent);
+  else root.style.removeProperty("--network-accent");
+  if (overview.name) {
+    el(".brand-name").textContent = overview.name.toUpperCase();
+    document.title = overview.name;
+  }
+  const mark = el(".brand-mark");
+  if (overview.logo) {
+    const image = Object.assign(document.createElement("img"), { src: overview.logo, alt: "" });
+    mark.replaceChildren(image);
+    mark.classList.add("has-logo");
+  }
+  // La portada del owner solo se usa si el jugador no puso una propia.
+  const background = el<HTMLImageElement>("#custom-background");
+  if (overview.background && background.hidden) {
+    background.src = overview.background;
+    background.hidden = false;
+    background.dataset.network = "true";
+    el(".launcher-stage").classList.add("has-media");
+  }
+}
+
+function newsList(items: NewsItem[]) {
+  const list = document.createElement("div");
+  list.className = "network-news";
+  for (const item of items.slice(0, 5)) {
+    const entry = document.createElement("article");
+    const heading = Object.assign(document.createElement("strong"), { textContent: item.title });
+    const date = Object.assign(document.createElement("small"), { textContent: item.date });
+    const body = Object.assign(document.createElement("p"), { textContent: item.body });
+    entry.append(heading, date, body);
+    list.append(entry);
+  }
+  return list;
+}
+
+function networkCard(server: NetworkServer) {
+  const card = document.createElement("article");
+  card.className = "network-server";
+  if (server.accent && SAFE_COLOR.test(server.accent)) card.style.setProperty("--server-accent", server.accent);
+  const icon = document.createElement("div");
+  icon.className = "network-server-icon";
+  if (server.logo) icon.append(Object.assign(document.createElement("img"), { src: server.logo, alt: "" }));
+  else icon.textContent = server.name.slice(0, 1).toUpperCase();
+  const copy = document.createElement("div");
+  copy.className = "network-server-copy";
+  copy.append(
+    Object.assign(document.createElement("strong"), { textContent: server.name }),
+    Object.assign(document.createElement("small"), { textContent: `${server.address} · Minecraft ${server.minecraft} · ${server.fileCount} archivos` }),
+  );
+  if (server.description) copy.append(Object.assign(document.createElement("p"), { textContent: server.description }));
+  const state = Object.assign(document.createElement("small"), {
+    className: "network-server-state",
+    textContent: server.synced ? "Instalado · se comprueba al jugar" : "Se descargará al jugar por primera vez",
+  });
+  copy.append(state);
+  const play = Object.assign(document.createElement("button"), { className: "primary", textContent: "Jugar" });
+  play.addEventListener("click", () => void playNetworkServer(server));
+  card.append(icon, copy, play);
+  void invoke<ServerStatus>("ping_server", { address: server.address }).then(status => {
+    state.textContent = status.online
+      ? `En línea · ${status.playersOnline}/${status.playersMax} jugadores${status.latencyMs !== null ? ` · ${status.latencyMs} ms` : ""}`
+      : state.textContent;
+  }).catch(() => undefined);
+  if (server.news.length) card.append(newsList(server.news));
+  return card;
+}
+
+function applyNetworkMode() {
+  const configured = Boolean(network?.configured);
+  document.body.classList.toggle("has-network", configured);
+  document.body.classList.toggle("network-mode", configured && localStorage.getItem("aureus.advancedTools") !== "true");
+}
+
+// Al abrir el launcher deja listo el servidor elegido en segundo plano, así
+// Jugar solo tiene que comprobar los archivos.
+function prefetchNetworkServer() {
+  const server = networkModeActive() ? preferredNetworkServer() : null;
+  if (!server || network?.fromCache || localStorage.getItem("aureus.networkPrefetch") === "false") return;
+  const status = document.querySelector<HTMLElement>("#network-prefetch-status");
+  if (status) status.textContent = `Preparando ${server.name} en segundo plano…`;
+  networkPrefetch = invoke<NetworkSyncResult>("sync_network_server", { id: server.id, quiet: true })
+    .then(result => {
+      if (status) status.textContent = `${result.name} está listo para jugar.`;
+      if (result.memoryWarning) showNotice(result.memoryWarning, "error");
+    })
+    .catch(error => {
+      if (status) status.textContent = `Se preparará al pulsar Jugar (${String(error)}).`;
+    })
+    .finally(() => { networkPrefetch = null; });
+}
+
+function renderNetwork(overview: NetworkOverview) {
+  for (const id of ["#network-servers"]) {
+    const panel = el(id);
+    panel.hidden = !overview.configured;
+    if (!overview.configured) continue;
+    const heading = document.createElement("div");
+    heading.className = "panel-title";
+    const title = document.createElement("div");
+    title.append(
+      Object.assign(document.createElement("span"), { className: "panel-kicker", textContent: overview.fromCache ? "SIN CONEXIÓN · ÚLTIMA LISTA VERIFICADA" : "SERVIDORES OFICIALES" }),
+      Object.assign(document.createElement("h3"), { textContent: overview.name || "Red de servidores" }),
+    );
+    heading.append(title);
+    const content: HTMLElement[] = [heading];
+    if (overview.error) {
+      content.push(Object.assign(document.createElement("p"), { className: "muted-copy", textContent: overview.error }));
+    } else {
+      const list = document.createElement("div");
+      list.className = "network-server-list";
+      list.append(...overview.servers.map(networkCard));
+      content.push(list);
+      if (id === "#network-servers") {
+        content.push(Object.assign(document.createElement("small"), { id: "network-prefetch-status", className: "network-prefetch-status" }));
+        if (overview.news.length) content.push(newsList(overview.news));
+      }
+    }
+    panel.replaceChildren(...content);
+  }
+}
+
+async function refreshNetwork() {
+  try {
+    network = await invoke<NetworkOverview>("network_overview");
+    renderNetwork(network);
+    if (network.configured && !network.error) applyNetworkBranding(network);
+  } catch (error) {
+    console.warn("No se pudo cargar la red de servidores", error);
+  }
+  applyNetworkMode();
+  updateNetworkStage();
+  if (network?.configured && !network.error) prefetchNetworkServer();
+}
+
+async function playNetworkServer(server: NetworkServer) {
+  if (networkSyncInProgress || launchRequestInProgress || installInProgress) {
+    showToast("Aureus ya está procesando esta acción.", "error");
+    return;
+  }
+  try {
+    minecraftSession = await invoke<MinecraftSession | null>("ensure_active_session");
+    if (minecraftSession) applyMinecraftSession(minecraftSession);
+  } catch { minecraftSession = null; }
+  if (!minecraftSession) {
+    showToast("Inicia sesión con Microsoft para poder jugar.", "error");
+    switchView("account");
+    return;
+  }
+  networkSyncInProgress = true;
+  if (networkPrefetch) {
+    showNotice(`Terminando de preparar ${server.name}…`);
+    await networkPrefetch;
+  }
+  localStorage.setItem("aureus.networkServer", server.id);
+  localStorage.setItem("aureus.mode", "network");
+  switchView("home");
+  all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
+  el("#launch-progress").hidden = false;
+  el<HTMLButtonElement>("#cancel-launch").hidden = false;
+  showNotice(`Actualizando ${server.name}…`);
+  let ready = false;
+  try {
+    const result = await invoke<NetworkSyncResult>("sync_network_server", { id: server.id });
+    selectedInstanceId = result.instanceId;
+    selectedMinecraftVersion = result.minecraft;
+    const changes = [
+      result.downloaded ? `${result.downloaded} descargados` : "",
+      result.removed ? `${result.removed} retirados` : "",
+      result.disabled.length ? `${result.disabled.length} mods tuyos apartados en mods-desactivados` : "",
+    ].filter(Boolean);
+    if (result.memoryWarning) showNotice(result.memoryWarning, "error");
+    else showNotice(`${result.name} está al día${changes.length ? `: ${changes.join(", ")}` : ""}. Memoria: ${(result.memoryMb / 1024).toFixed(1)} GB.`, "success");
+    pendingServer = { id: server.id, name: result.name, address: result.address };
+    ready = true;
+  } catch (error) {
+    showNotice(`No se pudo actualizar ${server.name}: ${String(error)}`, "error");
+    el("#launch-stage").textContent = "No se pudo actualizar";
+    el("#launch-detail").textContent = String(error);
+  } finally {
+    networkSyncInProgress = false;
+    el<HTMLButtonElement>("#cancel-launch").hidden = true;
+    all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
+  }
+  if (ready) {
+    updateNetworkStage();
+    await requestMinecraftLaunch();
+  }
+}
+
+async function playFromHome() {
+  const server = networkModeActive() ? preferredNetworkServer() : null;
+  if (server) await playNetworkServer(server);
+  else await requestMinecraftLaunch();
+}
+
 async function requestMinecraftLaunch() {
   if (launchRequestInProgress || installInProgress) {
     showToast("Aureus ya está procesando esta acción.", "error");
@@ -321,11 +570,14 @@ async function requestMinecraftLaunch() {
   }
   launchRequestInProgress = true;
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
+  let dialogOpened = false;
   try {
     try {
-      minecraftSession = await invoke<MinecraftSession | null>("current_minecraft_session");
-    } catch {
+      minecraftSession = await invoke<MinecraftSession | null>("ensure_active_session");
+      if (minecraftSession) applyMinecraftSession(minecraftSession);
+    } catch (error) {
       minecraftSession = null;
+      showNotice(String(error), "error");
     }
     if (!minecraftSession) {
       showToast("Inicia sesión con Microsoft para poder jugar.", "error");
@@ -350,11 +602,18 @@ async function requestMinecraftLaunch() {
     el("#confirm-memory").textContent = `${Math.round((activeInstance?.memoryMb ?? Number(localStorage.getItem("aureus.memory") ?? "5") * 1024) / 1024)} GB`;
   el("#confirm-profile").textContent = activeInstance?.profile ?? localStorage.getItem("aureus.profile") ?? "Personalizado";
     el("#confirm-content").textContent = el("#version-compatibility").textContent ?? "Preparado";
+    el("#confirm-server-row").hidden = !pendingServer;
+    el("#confirm-server").textContent = pendingServer ? `${pendingServer.name} · ${pendingServer.address}` : "—";
+    // Cualquier cierre (Cancelar, Escape o Iniciar) consume el servidor
+    // pendiente; playMinecraft lo lee antes de cerrar el diálogo.
+    dialog.addEventListener("close", () => { pendingServer = null; }, { once: true });
     dialog.showModal();
+    dialogOpened = true;
   } catch (error) {
     showNotice(`No se pudo preparar el inicio: ${String(error)}`, "error");
     showToast("No se pudo iniciar Minecraft.", "error");
   } finally {
+    if (!dialogOpened) pendingServer = null;
     launchRequestInProgress = false;
     all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
     void refreshRuntime();
@@ -366,13 +625,15 @@ async function playMinecraft() {
   gameLaunchInProgress = true;
   const confirmButton = el<HTMLButtonElement>("#confirm-launch");
   confirmButton.disabled = true;
+  const server = pendingServer?.address ?? null;
+  pendingServer = null;
   el<HTMLDialogElement>("#launch-confirmation").close();
   showNotice("Iniciando Minecraft directamente con Fabric…");
   el("#launch-progress").hidden = false;
   el<HTMLButtonElement>("#cancel-launch").hidden = false;
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
   try {
-    const result = await invoke<string>("launch_selected_minecraft");
+    const result = await invoke<string>("launch_selected_minecraft", { server });
     showNotice(result, "success");
   } catch (error) {
     showNotice(String(error), "error");
@@ -464,6 +725,7 @@ async function loadVersionCatalog() {
     selector.disabled = true;
     try {
       const version = await invoke<string>("select_version", { version: selector.value });
+      rememberPersonalMode();
       selectedMinecraftVersion = version;
       selectedInstanceId = version;
       await refreshManagedInstances(version);
@@ -496,12 +758,294 @@ async function showInstanceContent() {
     list.replaceChildren(...entries.map(entry => {
       const row = document.createElement("div"); row.className = "content-entry";
       const name = document.createElement("strong"); name.textContent = entry.name;
-      const meta = document.createElement("small"); meta.textContent = `${entry.kind} · ${(entry.size / 1048576).toFixed(1)} MB`;
-      const toggle = document.createElement("button"); toggle.className = "secondary"; toggle.textContent = entry.enabled ? "Desactivar" : "Activar";
-      toggle.addEventListener("click", async () => { await invoke("toggle_instance_content", { instanceId: selectedInstanceId, kind: entry.kind, name: entry.name, enabled: !entry.enabled }); await showInstanceContent(); });
+      const kindLabel: Record<string, string> = { mod: "Mod", resourcepack: "Resource pack", shader: "Shader", datapack: "Datapack" };
+      const meta = document.createElement("small"); meta.textContent = `${kindLabel[entry.kind] ?? entry.kind} · ${entry.enabled ? "activo" : "inactivo"} · ${(entry.size / 1048576).toFixed(1)} MB`;
+      const toggle = document.createElement("button"); toggle.className = entry.enabled ? "secondary" : "primary"; toggle.textContent = entry.enabled ? "Desactivar" : entry.kind === "shader" ? "Usar este shader" : "Activar";
+      toggle.addEventListener("click", async () => {
+        const runtime = await invoke<RuntimeStatus>("runtime_status").catch(() => null);
+        if (runtime?.running) return showToast("Cierra Minecraft antes de cambiar mods, packs o shaders.", "error");
+        toggle.disabled = true;
+        try {
+          await invoke("toggle_instance_content", { instanceId: selectedInstanceId, kind: entry.kind, name: entry.name, enabled: !entry.enabled });
+          await showInstanceContent();
+        } catch (error) { showNotice(`No se pudo cambiar ${entry.name}: ${String(error)}`, "error"); toggle.disabled = false; }
+      });
       row.append(name, meta, toggle); return row;
     }));
   } catch (error) { showNotice(`No se pudo leer el contenido: ${String(error)}`, "error"); }
+}
+
+const logKindLabel: Record<string, string> = { launcher: "Launcher", game: "Juego", crash: "Cierre", "jvm-crash": "Cierre de Java" };
+let currentLogText = "";
+
+function setMemorySlider(memoryMb: number) {
+  const gigabytes = Math.max(2, Math.min(16, Math.round(memoryMb / 1024)));
+  el<HTMLInputElement>("#memory").value = String(gigabytes);
+  el<HTMLOutputElement>("#memory-value").value = `${gigabytes} GB`;
+  localStorage.setItem("aureus.memory", String(gigabytes));
+}
+
+function javaFeedback(message: string, tone: "neutral" | "error" = "neutral") {
+  const feedback = el("#java-feedback");
+  feedback.textContent = message;
+  feedback.dataset.tone = tone;
+}
+
+function showJavaSettings() {
+  el<HTMLTextAreaElement>("#jvm-args").value = activeInstance?.jvmArgs.join("\n") ?? "";
+  el<HTMLButtonElement>("#save-java").disabled = !activeInstance;
+  if (!activeInstance) javaFeedback("Prepara la instancia en Biblioteca para ajustar su Java.");
+}
+
+async function loadJavaPresets() {
+  const container = el("#java-presets");
+  try {
+    const presets = await invoke<JavaPreset[]>("java_presets");
+    container.replaceChildren(...presets.map(preset => {
+      const button = Object.assign(document.createElement("button"), { className: "secondary", textContent: `${preset.label} · ${Math.round(preset.memoryMb / 1024)} GB`, title: preset.description });
+      button.addEventListener("click", async () => {
+        if (!activeInstance) return javaFeedback("Prepara la instancia en Biblioteca para ajustar su Java.", "error");
+        button.disabled = true;
+        try {
+          activeInstance = await invoke<ManagedInstance>("apply_java_preset", { instanceId: activeInstance.id, preset: preset.id });
+          setMemorySlider(activeInstance.memoryMb);
+          showJavaSettings();
+          el("#java-preset-info").textContent = preset.description;
+          javaFeedback(`Preset ${preset.label} guardado: ${Math.round(preset.memoryMb / 1024)} GB y ${preset.jvmArgs.length} argumentos.`);
+        } catch (error) { javaFeedback(String(error), "error"); }
+        finally { button.disabled = false; }
+      });
+      return button;
+    }));
+  } catch (error) { console.warn("No se pudieron calcular los presets de Java", error); }
+}
+
+async function saveJavaSettings() {
+  if (!activeInstance) return javaFeedback("Prepara la instancia en Biblioteca para ajustar su Java.", "error");
+  const jvmArgs = el<HTMLTextAreaElement>("#jvm-args").value.split("\n").map(line => line.trim()).filter(Boolean);
+  const memoryMb = Number(el<HTMLInputElement>("#memory").value) * 1024;
+  try {
+    activeInstance = await invoke<ManagedInstance>("save_java_settings", { instanceId: activeInstance.id, memoryMb, jvmArgs });
+    showJavaSettings();
+    javaFeedback(`Java guardado: ${memoryMb / 1024} GB y ${activeInstance.jvmArgs.length} argumentos.`);
+  } catch (error) { javaFeedback(String(error), "error"); }
+}
+
+async function pingServerRow(server: SavedServer, row: HTMLElement) {
+  const state = row.querySelector<HTMLElement>(".server-state")!;
+  const motd = row.querySelector<HTMLElement>(".server-motd")!;
+  const icon = row.querySelector<HTMLElement>(".server-icon")!;
+  state.textContent = "Comprobando…";
+  delete row.dataset.online;
+  try {
+    const status = await invoke<ServerStatus>("ping_server", { address: server.address });
+    row.dataset.online = String(status.online);
+    if (!status.online) {
+      state.textContent = status.error ?? "Sin respuesta";
+      motd.textContent = "";
+      return;
+    }
+    state.textContent = `${status.latencyMs ?? "?"} ms · ${status.playersOnline}/${status.playersMax} jugadores · ${status.version}`;
+    motd.textContent = status.motd;
+    if (status.favicon?.startsWith("data:image/png;base64,")) {
+      const image = Object.assign(document.createElement("img"), { src: status.favicon, alt: "" });
+      image.className = "server-icon";
+      icon.replaceWith(image);
+    }
+  } catch (error) {
+    row.dataset.online = "false";
+    state.textContent = String(error);
+  }
+}
+
+async function refreshServers(ping = true) {
+  const list = el("#server-list");
+  try {
+    const servers = await invoke<SavedServer[]>("list_servers");
+    if (!servers.length) {
+      list.replaceChildren(Object.assign(document.createElement("p"), { className: "muted-copy", textContent: "Todavía no añadiste servidores." }));
+      return;
+    }
+    list.replaceChildren(...servers.map(server => {
+      const row = document.createElement("div"); row.className = "server-entry";
+      const icon = Object.assign(document.createElement("div"), { className: "server-icon", textContent: server.name.slice(0, 1).toUpperCase() });
+      const copy = document.createElement("div");
+      const name = Object.assign(document.createElement("strong"), { textContent: server.name });
+      const address = Object.assign(document.createElement("small"), { textContent: server.address });
+      const motd = Object.assign(document.createElement("small"), { className: "server-motd" });
+      const state = Object.assign(document.createElement("small"), { className: "server-state", textContent: "Sin comprobar" });
+      copy.append(name, address, motd, state);
+      const actions = document.createElement("div"); actions.className = "actions";
+      const refreshButton = Object.assign(document.createElement("button"), { className: "secondary", textContent: "Ping" });
+      refreshButton.addEventListener("click", () => void pingServerRow(server, row));
+      const join = Object.assign(document.createElement("button"), { className: "primary", textContent: "Jugar" });
+      join.addEventListener("click", () => { pendingServer = server; void requestMinecraftLaunch(); });
+      const remove = Object.assign(document.createElement("button"), { className: "secondary danger-action", textContent: "Quitar" });
+      remove.addEventListener("click", async () => {
+        if (!window.confirm(`¿Quitar ${server.name} de la lista?`)) return;
+        try { await invoke("remove_server", { id: server.id }); await refreshServers(false); }
+        catch (error) { showNotice(String(error), "error"); }
+      });
+      actions.append(refreshButton, join, remove);
+      row.append(icon, copy, actions);
+      if (ping) void pingServerRow(server, row);
+      return row;
+    }));
+  } catch (error) {
+    list.textContent = `No se pudo leer la lista: ${String(error)}`;
+  }
+}
+
+async function gameIsRunning() {
+  const runtime = await invoke<RuntimeStatus>("runtime_status").catch(() => null);
+  if (runtime?.running) showToast("Cierra Minecraft antes de cambiar el modo de juego.", "error");
+  return Boolean(runtime?.running);
+}
+
+async function refreshGameModes() {
+  const list = el("#game-mode-list");
+  try {
+    const modes = await invoke<GameMode[]>("list_game_modes", { instanceId: selectedInstanceId });
+    list.replaceChildren(...modes.map(mode => {
+      const row = document.createElement("div"); row.className = "content-entry";
+      const copy = document.createElement("div");
+      const title = Object.assign(document.createElement("strong"), { textContent: mode.active ? `${mode.label} · activo` : mode.label });
+      const detail = Object.assign(document.createElement("small"), { textContent: mode.customized ? `Personalizado · ${mode.keybindCount} keybinds` : mode.description });
+      copy.append(title, detail);
+      const actions = document.createElement("div"); actions.className = "account-actions";
+      const use = Object.assign(document.createElement("button"), { className: mode.active ? "secondary" : "primary", textContent: "Usar" });
+      use.addEventListener("click", async () => {
+        if (await gameIsRunning()) return;
+        try { showNotice(await invoke<string>("apply_game_mode", { instanceId: selectedInstanceId, mode: mode.id }), "success"); await refreshGameModes(); }
+        catch (error) { showNotice(String(error), "error"); }
+      });
+      const save = Object.assign(document.createElement("button"), { className: "secondary", textContent: "Guardar actual" });
+      save.addEventListener("click", async () => {
+        if (await gameIsRunning()) return;
+        if (mode.customized && !window.confirm(`¿Reemplazar lo guardado en ${mode.label} con el HUD y keybinds actuales?`)) return;
+        try { showNotice(await invoke<string>("save_game_mode", { instanceId: selectedInstanceId, mode: mode.id }), "success"); await refreshGameModes(); }
+        catch (error) { showNotice(String(error), "error"); }
+      });
+      actions.append(use, save);
+      row.append(copy, actions); return row;
+    }));
+  } catch (error) {
+    list.textContent = `No se pudieron leer los modos: ${String(error)}`;
+  }
+}
+
+async function setupDiscordSettings() {
+  const enabled = el<HTMLInputElement>("#discord-enabled");
+  const server = el<HTMLInputElement>("#discord-server");
+  const apply = (status: DiscordStatus) => {
+    enabled.checked = status.enabled;
+    server.checked = status.showServer;
+    enabled.disabled = !status.available;
+    server.disabled = !status.available || !status.enabled;
+    if (!status.available) el("#discord-copy").textContent = "Esta compilación no incluye un ID de aplicación de Discord.";
+  };
+  try { apply(await invoke<DiscordStatus>("discord_status")); } catch (error) { console.warn("Discord no disponible", error); }
+  const save = async () => {
+    try { apply(await invoke<DiscordStatus>("save_discord_settings", { enabled: enabled.checked, showServer: server.checked })); }
+    catch (error) { showNotice(`No se pudo guardar la opción de Discord: ${String(error)}`, "error"); }
+  };
+  enabled.addEventListener("change", save);
+  server.addEventListener("change", save);
+}
+
+async function refreshBenchmarks() {
+  try {
+    const entries = await invoke<BenchmarkEntry[]>("list_benchmarks", { instanceId: selectedInstanceId });
+    const options = () => entries.map(entry => Object.assign(document.createElement("option"), {
+      value: entry.id,
+      textContent: `${entry.label} · ${entry.averageFps} FPS · 1% low ${entry.onePercentLow} · ${new Date(entry.measuredAt).toLocaleString()}`,
+    }));
+    el<HTMLSelectElement>("#benchmark-before").replaceChildren(...options());
+    el<HTMLSelectElement>("#benchmark-after").replaceChildren(...options());
+    if (entries.length >= 2) {
+      el<HTMLSelectElement>("#benchmark-before").value = entries[entries.length - 2].id;
+      el<HTMLSelectElement>("#benchmark-after").value = entries[entries.length - 1].id;
+    }
+    el<HTMLButtonElement>("#compare-benchmark").disabled = entries.length < 2;
+  } catch (error) { console.warn("No se pudieron leer las mediciones", error); }
+}
+
+function signed(value: number, suffix = "") {
+  return `${value >= 0 ? "+" : ""}${value}${suffix}`;
+}
+
+async function compareBenchmarks() {
+  const output = el("#benchmark-comparison");
+  try {
+    const result = await invoke<BenchmarkComparison>("compare_benchmarks", {
+      instanceId: selectedInstanceId,
+      beforeId: el<HTMLSelectElement>("#benchmark-before").value,
+      afterId: el<HTMLSelectElement>("#benchmark-after").value,
+    });
+    const title = Object.assign(document.createElement("strong"), { textContent: result.verdict });
+    const numbers = Object.assign(document.createElement("p"), {
+      textContent: `${signed(result.fpsDelta)} FPS (${signed(result.fpsPercent, " %")}) · 1% low ${signed(result.lowDelta)} (${signed(result.lowPercent, " %")}) · RAM ${signed(result.memoryDelta, " MB")}`,
+    });
+    const changes = document.createElement("ul");
+    changes.append(...(result.changes.length ? result.changes : ["No cambió la RAM, Java, los mods activos, el modo ni el perfil"]).map(text => Object.assign(document.createElement("li"), { textContent: text })));
+    const warnings = document.createElement("ul");
+    warnings.append(...result.warnings.map(text => Object.assign(document.createElement("li"), { textContent: text })));
+    output.replaceChildren(title, numbers, changes, warnings);
+  } catch (error) { output.textContent = String(error); }
+}
+
+async function refreshLogList(preferred?: string) {
+  const selector = el<HTMLSelectElement>("#log-file");
+  try {
+    const files = await invoke<LogFile[]>("list_game_logs", { instanceId: selectedInstanceId });
+    if (!files.length) {
+      selector.replaceChildren(Object.assign(document.createElement("option"), { value: "", textContent: "Sin registros todavía" }));
+      el("#log-output").textContent = "";
+      el("#log-meta").textContent = "Esta instancia aún no tiene registros. Aparecerán después de abrir Minecraft.";
+      el<HTMLButtonElement>("#copy-log").disabled = true;
+      currentLogText = "";
+      return;
+    }
+    selector.replaceChildren(...files.map(file => Object.assign(document.createElement("option"), {
+      value: file.id,
+      textContent: `${logKindLabel[file.kind] ?? file.kind} · ${file.label} · ${new Date(file.modified * 1000).toLocaleString()}`,
+    })));
+    selector.value = files.some(file => file.id === preferred) ? preferred! : files[0].id;
+    await showLog(selector.value);
+  } catch (error) {
+    el("#log-meta").textContent = `No se pudieron listar los registros: ${String(error)}`;
+  }
+}
+
+async function showLog(logId: string) {
+  if (!logId) return;
+  try {
+    const content = await invoke<LogContent>("read_game_log", { instanceId: selectedInstanceId, logId });
+    currentLogText = content.text;
+    const output = el("#log-output");
+    output.textContent = content.text;
+    output.scrollTop = output.scrollHeight;
+    el("#log-meta").textContent = `${content.label} · ${(content.size / 1024).toFixed(0)} KB${content.truncated ? " · se muestran los últimos 512 KB" : ""} · tokens y carpeta personal ocultos`;
+    el<HTMLButtonElement>("#copy-log").disabled = !content.text;
+  } catch (error) {
+    el("#log-meta").textContent = `No se pudo leer el registro: ${String(error)}`;
+  }
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = Object.assign(document.createElement("textarea"), { value: text });
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    return copied;
+  }
 }
 
 async function showBackups() {
@@ -585,6 +1129,10 @@ async function refreshManagedInstances(preferred?: string) {
   else if (instances.some(instance => instance.id === selectedMinecraftVersion)) selector.value = selectedMinecraftVersion;
   selectedInstanceId = selector.value || selectedMinecraftVersion;
   activeInstance = instances.find(instance => instance.id === selectedInstanceId) ?? null;
+  showJavaSettings();
+  void refreshGameModes();
+  void refreshBenchmarks();
+  void refreshLogList();
   if (activeInstance) {
     el("#instance-name").textContent = activeInstance.name;
     el<HTMLInputElement>("#memory").value = String(activeInstance.memoryMb / 1024);
@@ -606,18 +1154,51 @@ function applyMinecraftSession(session: MinecraftSession) {
   el("#license-state").textContent = "Minecraft Java verificado";
 }
 
+async function useAccount(account: StoredAccount) {
+  try {
+    applyMinecraftSession(await invoke<MinecraftSession>("switch_minecraft_account", { uuid: account.uuid }));
+    showToast(`Ahora juegas como ${account.username}.`);
+  } catch (error) {
+    showNotice(`No se pudo cambiar a ${account.username}: ${String(error)}`, "error");
+    switchView("account");
+  }
+  await refreshAccounts();
+}
+
 async function refreshAccounts() {
   const list = el("#account-list");
+  const quick = el("#quick-accounts");
   try {
     const accounts = await invoke<StoredAccount[]>("list_minecraft_accounts");
-    if (!accounts.length) { list.innerHTML = '<p class="muted-copy">No hay otras cuentas guardadas.</p>'; return; }
+    const others = accounts.filter(account => !account.active);
+    quick.hidden = others.length === 0;
+    quick.replaceChildren(...others.slice(0, 4).map(account => {
+      const button = document.createElement("button");
+      button.title = account.ready ? `Cambiar a ${account.username}` : `${account.username}: necesita iniciar sesión otra vez`;
+      const initial = document.createElement("span"); initial.textContent = account.username.slice(0, 1).toUpperCase();
+      button.append(initial, document.createTextNode(account.username));
+      button.addEventListener("click", async () => { button.disabled = true; await useAccount(account); });
+      return button;
+    }));
+    if (!accounts.length) { list.innerHTML = '<p class="muted-copy">No hay cuentas guardadas.</p>'; return; }
     list.replaceChildren(...accounts.map(account => {
       const row = document.createElement("div"); row.className = "content-entry";
       const name = document.createElement("strong"); name.textContent = account.username;
-      const state = document.createElement("small"); state.textContent = account.active ? "ACTIVA" : account.uuid.slice(0, 8);
-      const button = document.createElement("button"); button.className = "secondary"; button.textContent = account.active ? "Actual" : "Usar"; button.disabled = account.active;
-      button.addEventListener("click", async () => { applyMinecraftSession(await invoke<MinecraftSession>("switch_minecraft_account", { uuid: account.uuid })); await refreshAccounts(); });
-      row.append(name, state, button); return row;
+      const state = document.createElement("small"); state.textContent = account.active ? "ACTIVA" : account.ready ? "LISTA" : "INICIA SESIÓN";
+      const actions = document.createElement("div"); actions.className = "account-actions";
+      const use = document.createElement("button"); use.className = "secondary"; use.textContent = account.active ? "Actual" : "Usar"; use.disabled = account.active;
+      use.addEventListener("click", async () => { use.disabled = true; await useAccount(account); });
+      const remove = document.createElement("button"); remove.className = "secondary danger-action"; remove.textContent = "Quitar";
+      remove.addEventListener("click", async () => {
+        if (!window.confirm(`¿Quitar ${account.username} de este equipo? Se borrarán sus credenciales guardadas.`)) return;
+        try {
+          showNotice(await invoke<string>("remove_minecraft_account", { uuid: account.uuid }), "success");
+          if (account.active) { minecraftSession = null; el(".account strong").textContent = "Sin sesión"; el(".account small").textContent = "Cuenta Microsoft"; el(".avatar").textContent = "?"; }
+        } catch (error) { showNotice(String(error), "error"); }
+        await refreshAccounts();
+      });
+      actions.append(use, remove);
+      row.append(name, state, actions); return row;
     }));
   } catch (error) { console.warn("No se pudieron leer las cuentas", error); }
 }
@@ -659,7 +1240,7 @@ function updateProfile(profile: string) {
   };
   const [renderDistance, simulationDistance, targetFps] = tuning[profile] ?? tuning.balanced;
   void invoke("sync_client_config", { instanceId: selectedInstanceId, profile: profile.toUpperCase(), renderDistance, simulationDistance, targetFps });
-  void invoke("apply_profile_content_policy", { instanceId: selectedInstanceId, profile }).catch(error =>
+  if (!selectedInstanceId.startsWith("server-")) void invoke("apply_profile_content_policy", { instanceId: selectedInstanceId, profile }).catch(error =>
     showNotice(`No se pudo ajustar el contenido del perfil: ${String(error)}`, "error"));
   if (activeInstance) {
     activeInstance.profile = profile.toUpperCase();
@@ -673,7 +1254,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // services may fail, but they must never leave the launcher unresponsive.
   all(".nav-item").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view as ViewName)));
   all(".install-action").forEach(button => button.addEventListener("click", installMod));
-  all(".play-action").forEach(button => button.addEventListener("click", requestMinecraftLaunch));
+  all(".play-action").forEach(button => button.addEventListener("click", () => void playFromHome()));
   el("#account-menu").addEventListener("click", () => switchView("account"));
   all<HTMLElement>("[data-open-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.openView as ViewName)));
   const sidebarCollapsed = localStorage.getItem("aureus.sidebarCollapsed") === "true";
@@ -685,7 +1266,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     localStorage.setItem("aureus.sidebarCollapsed", String(collapsed));
   });
 
-  el("#refresh-content").addEventListener("click", showInstanceContent);
+  el("#open-content").addEventListener("click", async () => { await showInstanceContent(); el("#content-manager").scrollIntoView({ behavior: "smooth", block: "start" }); });
   el("#close-content").addEventListener("click", () => el("#content-manager").hidden = true);
   el("#search-mods").addEventListener("click", searchMods);
   el("#backup-instance").addEventListener("click", async () => {
@@ -716,6 +1297,40 @@ window.addEventListener("DOMContentLoaded", async () => {
       }
     } catch (error) { panel.textContent = String(error); }
   });
+  el<HTMLFormElement>("#server-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const name = el<HTMLInputElement>("#server-name");
+    const address = el<HTMLInputElement>("#server-address");
+    try {
+      const saved = await invoke<SavedServer>("save_server", { name: name.value, address: address.value });
+      name.value = ""; address.value = "";
+      el("#server-feedback").textContent = `${saved.name} añadido.`;
+      await refreshServers();
+    } catch (error) {
+      el("#server-feedback").textContent = String(error);
+    }
+  });
+  el("#ping-all-servers").addEventListener("click", () => void refreshServers());
+  void refreshServers();
+  void setupDiscordSettings();
+  el<HTMLFormElement>("#benchmark-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      const entry = await invoke<BenchmarkEntry>("record_benchmark", { instanceId: selectedInstanceId, label: el<HTMLInputElement>("#benchmark-label").value });
+      el<HTMLInputElement>("#benchmark-label").value = "";
+      showNotice(`Medición guardada: ${entry.averageFps} FPS, 1% low ${entry.onePercentLow}.`, "success");
+      await refreshBenchmarks();
+    } catch (error) { showNotice(String(error), "error"); }
+  });
+  el("#compare-benchmark").addEventListener("click", compareBenchmarks);
+  el("#save-java").addEventListener("click", saveJavaSettings);
+  void loadJavaPresets();
+  el("#refresh-logs").addEventListener("click", () => void refreshLogList(el<HTMLSelectElement>("#log-file").value));
+  el<HTMLSelectElement>("#log-file").addEventListener("change", event => void showLog((event.target as HTMLSelectElement).value));
+  el("#copy-log").addEventListener("click", async () => {
+    if (!currentLogText) return;
+    showToast(await copyText(currentLogText) ? "Registro copiado al portapapeles." : "No se pudo copiar el registro.", "success");
+  });
   el("#verify-integrity").addEventListener("click", async () => {
     const panel = el("#recovery-result"); panel.hidden = false;
     try {
@@ -737,28 +1352,6 @@ window.addEventListener("DOMContentLoaded", async () => {
     try { const report = await invoke<ModImpactReport>("analyze_mod_impact", { instanceId: selectedInstanceId });
       el("#mod-impact-summary").textContent = `${report.modCount} mods · ${report.totalSizeMb.toFixed(1)} MB · ${report.recommendation}`; }
     catch (error) { showNotice(`No se pudo analizar: ${String(error)}`, "error"); }
-  });
-  el("#save-baseline").addEventListener("click", async () => {
-    try {
-      const report = await invoke<BenchmarkReport>("read_benchmark", { instanceId: selectedInstanceId });
-      if (!report.available) return showNotice(report.recommendation, "neutral");
-      localStorage.setItem(`aureus.baseline.${selectedInstanceId}`, JSON.stringify(report));
-      el("#benchmark-comparison").textContent = `Referencia: ${report.averageFps} FPS · 1% low ${report.onePercentLow} · ${report.memoryUsedMb} MB`;
-      showNotice("Referencia A guardada. Cambia la configuración, juega y luego compara.", "success");
-    } catch (error) { showNotice(String(error), "error"); }
-  });
-  el("#compare-benchmark").addEventListener("click", async () => {
-    const stored = localStorage.getItem(`aureus.baseline.${selectedInstanceId}`);
-    if (!stored) return showNotice("Primero guarda una referencia A.", "neutral");
-    try {
-      const before = JSON.parse(stored) as BenchmarkReport;
-      const after = await invoke<BenchmarkReport>("read_benchmark", { instanceId: selectedInstanceId });
-      if (!after.available) return showNotice(after.recommendation, "neutral");
-      const fps = after.averageFps - before.averageFps;
-      const low = after.onePercentLow - before.onePercentLow;
-      const ram = after.memoryUsedMb - before.memoryUsedMb;
-      el("#benchmark-comparison").textContent = `Resultado B: ${fps >= 0 ? "+" : ""}${fps} FPS · ${low >= 0 ? "+" : ""}${low} en 1% low · ${ram >= 0 ? "+" : ""}${ram} MB`;
-    } catch (error) { showNotice(String(error), "error"); }
   });
   el("#apply-performance-mods").addEventListener("click", async () => {
     const projects = [el<HTMLInputElement>("#enable-bura").checked && "bura", el<HTMLInputElement>("#enable-rhenium").checked && "rhenium-mod"].filter(Boolean) as string[];
@@ -790,6 +1383,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     try {
       const version = await invoke<string>("select_managed_instance", { id });
       selectedInstanceId = id;
+      if (!id.startsWith("server-")) rememberPersonalMode();
       selectedMinecraftVersion = version;
       await refreshManagedInstances(id);
       el<HTMLSelectElement>("#minecraft-version").value = version;
@@ -807,6 +1401,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   el("#delete-instance").addEventListener("click", async () => { if (!selectedInstanceId || !window.confirm(`¿Eliminar ${selectedInstanceId} y sus archivos?`)) return; try { await invoke("delete_managed_instance", { id:selectedInstanceId, deleteFiles:true }); await invoke("select_version", { version:selectedMinecraftVersion }); selectedInstanceId = selectedMinecraftVersion; await refreshManagedInstances(); showNotice("Instancia eliminada.", "success"); } catch (error) { showNotice(String(error), "error"); } });
   el("#logout-account").addEventListener("click", async () => { try { showNotice(await invoke<string>("logout_minecraft_account"), "success"); minecraftSession = null; el(".account strong").textContent = "Sin sesión"; el(".account small").textContent = "Cuenta Microsoft"; el(".avatar").textContent = "?"; await refreshAccounts(); } catch (error) { showNotice(String(error), "error"); } });
   void refreshAccounts();
+  void listen<LaunchProgress>("network-prefetch", event => {
+    const status = document.querySelector<HTMLElement>("#network-prefetch-status");
+    if (status && networkPrefetch) status.textContent = `En segundo plano · ${event.payload.percent}% · ${event.payload.detail}`;
+  }).catch(error => console.warn("No se pudo escuchar la preparación en segundo plano", error));
   void listen<LaunchProgress>("launch-progress", event => {
     const progress = event.payload;
     el("#launch-progress").hidden = false;
@@ -833,6 +1431,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   void listen<string>("game-state", event => {
     const successful = event.payload.includes("correctamente");
     showToast(event.payload, successful ? "success" : "error");
+    if (!successful) {
+      showNotice(`${event.payload}. Revisa el registro en Biblioteca → Registros y cierres.`, "error");
+      void refreshLogList();
+    }
     el("#launch-progress").hidden = true;
     el("#launch-progress-bar").style.width = "0%";
     el("#launch-percent").textContent = "0%";
@@ -845,7 +1447,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     void refreshRuntime();
   }).catch(error => console.warn("No se pudo escuchar el estado del juego", error));
   try {
-    const restored = await invoke<MinecraftSession | null>("current_minecraft_session");
+    const restored = await invoke<MinecraftSession | null>("current_minecraft_session")
+      ?? await invoke<MinecraftSession | null>("ensure_active_session").catch(() => null);
     if (restored) applyMinecraftSession(restored);
   } catch (error) {
     console.warn("No se pudo restaurar la sesión", error);
@@ -884,6 +1487,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   try {
     displayBackground(await loadAsset("home-background"));
+    void refreshNetwork();
     const savedSkin = await loadAsset("local-skin");
     if (savedSkin) displaySkin(savedSkin, localStorage.getItem("aureus.skinName") ?? "Skin importada");
   } catch (error) {
@@ -925,7 +1529,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       showNotice(`No se pudo guardar la skin: ${String(error)}`, "error");
     }
   });
-  all(".login-action").forEach(button => button.addEventListener("click", login));
+  all(".login-action, .login-action-add").forEach(button => button.addEventListener("click", login));
 
   const profile = el<HTMLSelectElement>("#profile");
   const requestedPreset = "5gb-12-8-v1";
@@ -973,6 +1577,16 @@ window.addEventListener("DOMContentLoaded", async () => {
   compact.addEventListener("change", () => {
     document.body.classList.toggle("compact", compact.checked);
     localStorage.setItem("aureus.compact", String(compact.checked));
+  });
+
+  const prefetchToggle = el<HTMLInputElement>("#network-prefetch");
+  prefetchToggle.checked = localStorage.getItem("aureus.networkPrefetch") !== "false";
+  prefetchToggle.addEventListener("change", () => localStorage.setItem("aureus.networkPrefetch", String(prefetchToggle.checked)));
+  const advancedToggle = el<HTMLInputElement>("#advanced-tools");
+  advancedToggle.checked = localStorage.getItem("aureus.advancedTools") === "true";
+  advancedToggle.addEventListener("change", () => {
+    localStorage.setItem("aureus.advancedTools", String(advancedToggle.checked));
+    applyNetworkMode();
   });
 
   const savedView = (localStorage.getItem("aureus.view") as ViewName | null) ?? "home";

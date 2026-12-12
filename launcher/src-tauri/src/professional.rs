@@ -141,7 +141,7 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
-fn data_root() -> Result<PathBuf, String> {
+pub(crate) fn data_root() -> Result<PathBuf, String> {
     let path = dirs::config_dir()
         .ok_or("No se localizó la carpeta de configuración")?
         .join("Aureus Launcher");
@@ -151,11 +151,19 @@ fn data_root() -> Result<PathBuf, String> {
 fn instances_file() -> Result<PathBuf, String> {
     Ok(data_root()?.join("managed-instances.json"))
 }
-fn instance_root(id: &str) -> Result<PathBuf, String> {
+pub(crate) fn instance_root(id: &str) -> Result<PathBuf, String> {
     validate_id(id)?;
     Ok(data_root()?.join("instances-data").join(id))
 }
-fn validate_id(id: &str) -> Result<(), String> {
+/// El prefijo `server-` queda reservado para las instancias de la red.
+fn reserved_for_network(id: &str) -> Result<(), String> {
+    if crate::network::is_server_instance(id) {
+        Err("Los nombres que empiezan con \"server-\" están reservados para los servidores de la red".into())
+    } else {
+        Ok(())
+    }
+}
+pub(crate) fn validate_id(id: &str) -> Result<(), String> {
     if id.is_empty()
         || id.len() > 64
         || id.starts_with('.')
@@ -219,9 +227,59 @@ pub fn register_prepared_instance(
     java_path: Option<String>,
 ) -> Result<(), String> {
     let existing = read_instances()?.into_iter().find(|item| item.id == id);
+    register_instance(existing, id, &format!("Minecraft {version}"), version, java_path)
+}
+
+/// Registra la instancia de un servidor de la red con el nombre que eligió el
+/// owner, conservando la memoria y Java que el jugador haya ajustado.
+pub fn register_named_instance(
+    id: &str,
+    name: &str,
+    version: &str,
+    java_path: Option<String>,
+    memory: Option<&crate::network::MemoryHint>,
+) -> Result<(u32, Option<String>), String> {
+    let existing = read_instances()?.into_iter().find(|item| item.id == id);
+    let current_memory = existing.as_ref().map(|item| item.memory_mb);
+    let (memory_mb, warning) = match memory {
+        Some(hint) => crate::network::choose_memory(current_memory, hint, detect_memory_mb()),
+        None => (current_memory.unwrap_or(5120), None),
+    };
+    let existing = existing.map(|item| ManagedInstance {
+        name: name.into(),
+        minecraft_version: version.into(),
+        memory_mb,
+        ..item
+    });
     let instance = existing.unwrap_or(ManagedInstance {
         id: id.into(),
-        name: format!("Minecraft {version}"),
+        name: name.into(),
+        minecraft_version: version.into(),
+        memory_mb,
+        resolution_width: 1280,
+        resolution_height: 720,
+        java_path: None,
+        jvm_args: vec!["-XX:+UseG1GC".into(), "-XX:+ParallelRefProcEnabled".into()],
+        profile: "CUSTOM".into(),
+        created_at: now(),
+    });
+    let saved = upsert_managed_instance(ManagedInstance {
+        java_path,
+        ..instance
+    })?;
+    Ok((saved.memory_mb, warning))
+}
+
+fn register_instance(
+    existing: Option<ManagedInstance>,
+    id: &str,
+    name: &str,
+    version: &str,
+    java_path: Option<String>,
+) -> Result<(), String> {
+    let instance = existing.unwrap_or(ManagedInstance {
+        id: id.into(),
+        name: name.into(),
         minecraft_version: version.into(),
         memory_mb: 5120,
         resolution_width: 1280,
@@ -248,7 +306,7 @@ pub fn launch_preferences(id: &str) -> Option<(u32, u32, u32, Vec<String>)> {
                 item.memory_mb,
                 item.resolution_width,
                 item.resolution_height,
-                item.jvm_args,
+                crate::java_settings::sanitize_jvm_args(&item.jvm_args),
             )
         })
 }
@@ -262,6 +320,7 @@ pub fn upsert_managed_instance(mut instance: ManagedInstance) -> Result<ManagedI
         return Err("La instancia necesita un nombre".into());
     }
     instance.memory_mb = instance.memory_mb.clamp(1024, 32768);
+    instance.jvm_args = crate::java_settings::validate_jvm_args(&instance.jvm_args)?;
     instance.resolution_width = instance.resolution_width.clamp(640, 7680);
     instance.resolution_height = instance.resolution_height.clamp(480, 4320);
     if instance.created_at == 0 {
@@ -286,6 +345,7 @@ pub fn duplicate_managed_instance(
 ) -> Result<ManagedInstance, String> {
     validate_id(&source_id)?;
     validate_id(&new_id)?;
+    reserved_for_network(&new_id)?;
     let mut items = read_instances()?;
     if items.iter().any(|item| item.id == new_id) {
         return Err("Ya existe una instancia con ese identificador".into());
@@ -361,10 +421,17 @@ pub fn list_instance_content(instance_id: String) -> Result<Vec<ContentEntry>, S
         ("shader", "shaderpacks"),
         ("datapack", "datapacks"),
     ] {
-        let root = instance_root(&instance_id)?.join(folder);
+        let instance = instance_root(&instance_id)?;
+        let root = instance.join(folder);
         if !root.exists() {
             continue;
         }
+        let active_packs = crate::content::active_resource_packs(
+            &fs::read_to_string(instance.join("options.txt")).unwrap_or_default(),
+        );
+        let active_shader = crate::content::active_shader(
+            &fs::read_to_string(instance.join("config").join("iris.properties")).unwrap_or_default(),
+        );
         for entry in fs::read_dir(root)
             .map_err(|e| e.to_string())?
             .filter_map(Result::ok)
@@ -374,7 +441,14 @@ pub fn list_instance_content(instance_id: String) -> Result<Vec<ContentEntry>, S
             }
             let bytes = fs::read(entry.path()).map_err(|e| e.to_string())?;
             let raw = entry.file_name().to_string_lossy().into_owned();
-            let enabled = !raw.ends_with(".disabled") && !raw.ends_with(".profile-disabled");
+            let renamed_off = raw.ends_with(".disabled") || raw.ends_with(".profile-disabled");
+            let enabled = match kind {
+                "resourcepack" => {
+                    !renamed_off && active_packs.contains(&crate::content::pack_id(&raw))
+                }
+                "shader" => !renamed_off && active_shader.as_deref() == Some(raw.as_str()),
+                _ => !renamed_off,
+            };
             output.push(ContentEntry {
                 name: raw,
                 kind: kind.into(),
@@ -467,6 +541,25 @@ pub fn verify_instance_integrity(instance_id: String) -> Result<IntegrityReport,
     })
 }
 
+fn rename_without_overwrite(from: &Path, to: &Path) -> Result<(), String> {
+    if from == to {
+        return Ok(());
+    }
+    if to.exists() {
+        return Err(format!(
+            "Ya existe {}; quítalo antes para no sobrescribirlo",
+            to.file_name().unwrap_or_default().to_string_lossy()
+        ));
+    }
+    fs::rename(from, to).map_err(|e| e.to_string())
+}
+
+fn strip_disabled(name: &str) -> &str {
+    name.strip_suffix(".disabled")
+        .or_else(|| name.strip_suffix(".profile-disabled"))
+        .unwrap_or(name)
+}
+
 #[tauri::command]
 pub fn toggle_instance_content(
     instance_id: String,
@@ -474,30 +567,53 @@ pub fn toggle_instance_content(
     name: String,
     enabled: bool,
 ) -> Result<String, String> {
-    if name.contains('/') || name.contains('\\') || name.contains("..") {
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
         return Err("Nombre de archivo no válido".into());
+    }
+    if kind != "resourcepack" && kind != "shader" {
+        crate::network::ensure_user_managed(&instance_id)?;
     }
     let root = content_directory(&instance_id, &kind)?;
     let current = root.join(&name);
-    let target = if enabled {
-        root.join(
-            name.strip_suffix(".disabled")
-                .or_else(|| name.strip_suffix(".profile-disabled"))
-                .unwrap_or(&name),
-        )
-    } else if name.ends_with(".disabled") || name.ends_with(".profile-disabled") {
-        current.clone()
-    } else {
-        root.join(format!("{name}.disabled"))
-    };
-    if current != target {
-        fs::rename(current, &target).map_err(|e| e.to_string())?;
+    if !current.is_file() {
+        return Err("Ese archivo ya no existe; actualiza la lista".into());
     }
-    Ok(target
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned())
+    let instance = instance_root(&instance_id)?;
+    match kind.as_str() {
+        "resourcepack" => {
+            // Un pack renombrado por versiones anteriores vuelve a su nombre.
+            let file_name = strip_disabled(&name).to_string();
+            rename_without_overwrite(&current, &root.join(&file_name))?;
+            crate::content::update_text_file(&instance.join("options.txt"), |options| {
+                crate::content::set_resource_pack(options, &file_name, enabled)
+            })?;
+            Ok(file_name)
+        }
+        "shader" => {
+            let file_name = strip_disabled(&name).to_string();
+            rename_without_overwrite(&current, &root.join(&file_name))?;
+            crate::content::update_text_file(
+                &instance.join("config").join("iris.properties"),
+                |properties| crate::content::set_shader(properties, &file_name, enabled),
+            )?;
+            Ok(file_name)
+        }
+        _ => {
+            let target = if enabled {
+                root.join(strip_disabled(&name))
+            } else if name.ends_with(".disabled") || name.ends_with(".profile-disabled") {
+                current.clone()
+            } else {
+                root.join(format!("{name}.disabled"))
+            };
+            rename_without_overwrite(&current, &target)?;
+            Ok(target
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned())
+        }
+    }
 }
 
 #[tauri::command]
@@ -625,6 +741,7 @@ pub fn import_instance(
     version: String,
 ) -> Result<ManagedInstance, String> {
     validate_id(&new_id)?;
+    reserved_for_network(&new_id)?;
     validate_id(&version).map_err(|_| "Versión de Minecraft no válida".to_string())?;
     let file = fs::File::open(&archive_path).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
@@ -728,7 +845,8 @@ pub fn import_profile(
     instance.memory_mb = portable.memory_mb.clamp(1024, 32768);
     instance.resolution_width = portable.resolution_width.clamp(640, 7680);
     instance.resolution_height = portable.resolution_height.clamp(480, 4320);
-    instance.jvm_args = portable.jvm_args;
+    instance.jvm_args = crate::java_settings::validate_jvm_args(&portable.jvm_args)
+        .map_err(|error| format!("El perfil contiene argumentos JVM no seguros: {error}"))?;
     let updated = instance.clone();
     write_instances(&instances)?;
     let config = instance_root(&instance_id)?
@@ -748,6 +866,39 @@ pub fn import_profile(
     .map_err(|e| e.to_string())?;
     replace_file(&temp, &config)?;
     Ok(updated)
+}
+
+#[tauri::command]
+pub fn java_presets() -> Vec<crate::java_settings::JavaPreset> {
+    crate::java_settings::presets(detect_memory_mb())
+}
+
+#[tauri::command]
+pub fn apply_java_preset(instance_id: String, preset: String) -> Result<ManagedInstance, String> {
+    let chosen = crate::java_settings::preset(&preset, detect_memory_mb())
+        .ok_or("Preset de Java desconocido")?;
+    let mut instance = read_instances()?
+        .into_iter()
+        .find(|item| item.id == instance_id)
+        .ok_or("Prepara la instancia antes de ajustar Java")?;
+    instance.memory_mb = chosen.memory_mb;
+    instance.jvm_args = chosen.jvm_args;
+    upsert_managed_instance(instance)
+}
+
+#[tauri::command]
+pub fn save_java_settings(
+    instance_id: String,
+    memory_mb: u32,
+    jvm_args: Vec<String>,
+) -> Result<ManagedInstance, String> {
+    let mut instance = read_instances()?
+        .into_iter()
+        .find(|item| item.id == instance_id)
+        .ok_or("Prepara la instancia antes de ajustar Java")?;
+    instance.memory_mb = memory_mb;
+    instance.jvm_args = jvm_args;
+    upsert_managed_instance(instance)
 }
 
 #[tauri::command]
@@ -943,6 +1094,7 @@ pub fn apply_profile_content_policy(
     instance_id: String,
     profile: String,
 ) -> Result<String, String> {
+    crate::network::ensure_user_managed(&instance_id)?;
     let root = instance_root(&instance_id)?;
     let mods = root.join("mods");
     let shaders = root.join("shaderpacks");
@@ -1072,7 +1224,7 @@ pub fn analyze_mod_impact(instance_id: String) -> Result<ModImpactReport, String
     })
 }
 
-fn detect_memory_mb() -> u64 {
+pub(crate) fn detect_memory_mb() -> u64 {
     #[cfg(target_os = "macos")]
     {
         if let Ok(out) = std::process::Command::new("sysctl")
@@ -1265,6 +1417,7 @@ pub async fn install_modrinth(
     version: String,
     project_id: String,
 ) -> Result<String, String> {
+    crate::network::ensure_user_managed(&instance_id)?;
     let client = reqwest::Client::builder()
         .user_agent(concat!("Aureus-Launcher/", env!("CARGO_PKG_VERSION")))
         .build()
