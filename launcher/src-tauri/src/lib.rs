@@ -24,6 +24,7 @@ pub mod java_settings;
 pub mod logs;
 pub mod modes;
 pub mod network;
+pub mod owner;
 pub mod professional;
 pub mod servers;
 pub mod version_manager;
@@ -2122,6 +2123,13 @@ pub fn run() {
             check_launcher_update,
             select_managed_instance,
             network::network_overview,
+            owner::owner_status,
+            owner::owner_connect,
+            owner::owner_disconnect,
+            owner::owner_load,
+            owner::owner_publish,
+            owner::owner_publish_status,
+            owner::owner_mod_versions,
             sync_network_server
         ])
         .run(tauri::generate_context!())

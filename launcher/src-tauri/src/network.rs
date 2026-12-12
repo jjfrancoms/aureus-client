@@ -49,6 +49,10 @@ pub struct NetworkConfig {
     pub index_url: String,
     pub public_key: String,
     pub allowed_hosts: Vec<String>,
+    /// Repositorio de GitHub (dueño/nombre) donde vive la carpeta network/.
+    /// Solo lo usa el panel de owner.
+    #[serde(default)]
+    pub repository: Option<String>,
 }
 
 impl NetworkConfig {
@@ -1022,6 +1026,7 @@ mod tests {
                     .into(),
             public_key: TEST_PUBLIC_KEY.into(),
             allowed_hosts: vec!["github.com".into(), "cdn.modrinth.com".into()],
+            repository: None,
         }
     }
 

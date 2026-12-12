@@ -6,5 +6,6 @@
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "cdn.modrinth.com"
-  ]
+  ],
+  "repository": "jjfrancoms/aureus-client"
 }

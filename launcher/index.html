@@ -17,6 +17,7 @@
         <button class="nav-item" data-view="servers"><span>◎</span>Servidores</button>
         <button class="nav-item" data-view="performance"><span>◔</span>Rendimiento</button>
         <button class="nav-item" data-view="settings"><span>⚙</span>Ajustes</button>
+        <button id="owner-nav" class="nav-item owner-nav" data-view="owner" hidden><span>✦</span>Owner</button>
       </nav>
       <div id="quick-accounts" class="quick-accounts" role="group" aria-label="Cambiar de cuenta" hidden></div>
       <button id="account-menu" class="account" aria-label="Ver mi cuenta">
@@ -151,6 +152,7 @@
           <label class="network-only"><span><strong>Herramientas avanzadas</strong><small>Muestra versiones, Modrinth, importar/exportar y servidores propios</small></span><input id="advanced-tools" type="checkbox" /></label>
         </article>
         <article class="panel updater-simple"><div><span class="panel-kicker">ACTUALIZACIONES</span><h3 id="updater-title">Aureus está actualizado</h3><p id="updater-status">La comprobación automática está activa.</p><div class="update-progress" id="update-progress" hidden><span id="update-progress-bar"></span></div></div><button id="check-update-now" class="secondary">Comprobar</button></article>
+        <article id="owner-connect-card" class="panel settings-row owner-connect advanced-only"><div><span class="panel-kicker">OWNER</span><h3 id="owner-connect-title">Administra tu red desde aquí</h3><p id="owner-connect-copy">Conecta tu cuenta de GitHub para editar tus servidores y publicarlos. Tus jugadores no ven esta sección.</p></div><button id="owner-connect" class="primary">Conectar GitHub</button></article>
         <details class="panel disclosure">
           <summary>Opciones avanzadas</summary>
           <div class="advanced-setting"><div><strong>Diagnóstico</strong><small>Java, Fabric y registros del juego</small></div><button id="run-diagnostics" class="secondary">Ejecutar</button></div>
@@ -158,6 +160,10 @@
           <pre id="diagnostics-output" hidden></pre>
           <div class="technical-inline"><span>Launcher 0.4.1</span><span id="client-id">Cargando…</span></div>
         </details>
+      </section>
+
+      <section class="view owner-view" data-view-panel="owner">
+        <div id="owner-root" class="settings-stack"><p class="muted-copy">Comprobando tu acceso de owner…</p></div>
       </section>
 
       <section class="view" data-view-panel="account">
@@ -187,6 +193,48 @@
           <button id="configure-before-launch" type="button" class="secondary">Configurar</button>
           <button value="cancel" class="secondary">Cancelar</button>
           <button id="confirm-launch" type="button" class="primary">Iniciar Minecraft</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="owner-token-dialog" class="launch-confirmation owner-dialog">
+      <form method="dialog">
+        <span class="panel-kicker">OWNER</span>
+        <h2>Conectar GitHub</h2>
+        <p>Aureus usa un token de acceso tuyo para editar la red y publicarla. Se guarda en el llavero del sistema, nunca en archivos.</p>
+        <ol class="owner-steps">
+          <li>Abre GitHub y crea un token "Fine-grained".</li>
+          <li>En Repository access elige solo <b id="owner-token-repo">tu repositorio</b>.</li>
+          <li>En permisos marca Contents: Read and write y Actions: Read.</li>
+          <li>Copia el token y pégalo aquí.</li>
+        </ol>
+        <div class="library-select"><label for="owner-token">Token de GitHub</label><input id="owner-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" /><small id="owner-token-error"></small></div>
+        <div class="confirmation-actions">
+          <button id="owner-token-open" type="button" class="secondary">Crear token en GitHub</button>
+          <button id="owner-token-cancel" type="button" class="secondary">Cancelar</button>
+          <button id="owner-token-submit" type="button" class="primary">Conectar</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="owner-publish-dialog" class="launch-confirmation owner-dialog">
+      <form method="dialog">
+        <span class="panel-kicker">PUBLICAR</span>
+        <h2>¿Publicar para tus jugadores?</h2>
+        <div id="owner-publish-body">
+          <p>Estos cambios se guardan en GitHub y la Action los firma. Tus jugadores los reciben al pulsar Jugar.</p>
+          <div id="owner-publish-summary" class="launch-summary owner-summary"></div>
+        </div>
+        <div id="owner-publish-progress" hidden>
+          <ol class="owner-progress">
+            <li data-state="todo">Cambios guardados en GitHub</li>
+            <li data-state="todo">Firmando y subiendo archivos</li>
+            <li data-state="todo">Listo para tus jugadores</li>
+          </ol>
+          <p id="owner-publish-message" class="muted-copy"></p>
+        </div>
+        <div class="confirmation-actions">
+          <button id="owner-publish-github" type="button" class="secondary" hidden>Ver en GitHub</button>
+          <button id="owner-publish-cancel" type="button" class="secondary">Cancelar</button>
+          <button id="owner-publish-confirm" type="button" class="primary">Publicar</button>
         </div>
       </form>
     </dialog>
