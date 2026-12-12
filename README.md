@@ -4,18 +4,58 @@ Aureus es un mod cliente de código abierto para Minecraft Java 1.21.11 y un lau
 
 ## Funciones actuales
 
-- HUD de FPS, frame time, promedio y 1% low.
-- CPS, teclas, ping, coordenadas y memoria.
-- Durabilidad de armadura, efectos y cooldown de ataque.
-- Perfiles MAX_FPS, BALANCED y QUALITY.
-- Presupuesto configurable de partículas mediante Mixin.
-- Detección de Sodium, Lithium, FerriteCore e ImmediatelyFast.
-- Launcher Tauri que detecta Java/Minecraft e instala el mod.
-- Inicio de sesión Microsoft con Authorization Code + PKCE y callback local.
+- HUD individual para FPS, frame time, 1% low, CPS, teclas, ping, coordenadas, memoria, armadura, efectos, cooldown y contadores PvP.
+- Editor HUD arrastrable con escala, opacidad, búsqueda, perfiles por servidor y modo captura.
+- Perfiles competitivo, máximo FPS, equilibrado, calidad, RAM mínima y batería.
+- Benchmark A/B, telemetría local y recomendaciones por RAM, CPU y GPU.
+- Gestor general de versiones, Fabric, dependencias y mods compatibles desde Modrinth.
+- Descargas reanudables con hash obligatorio, manifiestos, backups, rollback, reparación y modo seguro.
+- Instancias aisladas, perfiles portátiles y preservación de mods instalados manualmente.
+- Launcher Tauri compartido para Windows y macOS con actualizaciones verificadas por la firma del updater de Tauri.
+- Inicio de sesión Microsoft con Authorization Code + PKCE y callback local; varias cuentas guardadas con cambio rápido y renovación automática.
+- Visor de registros y cierres por instancia con copia en un clic (oculta tokens y la carpeta personal).
+- Ajustes de Java por instancia: RAM, argumentos JVM validados y presets baja, media y alta.
+- Lista de servidores con ping y entrada directa.
+- Activar y desactivar mods, resource packs y shaders desde el launcher.
+- Modos de juego Bedwars, UHC y práctica con su propio HUD y keybinds.
+- Discord Rich Presence opcional y comparación de FPS antes y después de un cambio.
+- Red de servidores del owner: cada servidor publica sus mods, configs, packs, colores, logo y noticias en una lista firmada, y el launcher de los jugadores se sincroniza solo y entra directo. Guía: [docs/RED-DE-SERVIDORES.md](docs/RED-DE-SERVIDORES.md).
 
 ## Estado de autenticación
 
-El Client ID de Aureus está pendiente de revisión para la allowlist de Minecraft Java Game Services. Hasta que Mojang lo apruebe, Minecraft Services rechazará el último paso del inicio de sesión. No se incluyen secretos en este repositorio.
+El Client ID de Aureus está pendiente de revisión para la allowlist de Minecraft Java Game Services. Hasta que Mojang lo apruebe, Minecraft Services rechazará el último paso del inicio de sesión y el launcher no podrá abrir el juego, porque PLAY exige una cuenta verificada.
+
+El inicio de sesión usa el flujo oficial de Microsoft con Authorization Code + PKCE y callback local. No se incluyen secretos en este repositorio y la cuenta conectada necesita una licencia válida de Minecraft Java.
+
+## Integridad de descargas
+
+Toda descarga que hace el launcher se verifica antes de escribirse en disco: SHA-1 para los archivos oficiales de Minecraft, SHA-512 (o SHA-1 si es el único publicado) para los mods de Modrinth y SHA-256 para el runtime de Java. Si el origen no publica un hash, Aureus no instala el archivo. Los archivos de la red de servidores se verifican por SHA-512 y su lista está firmada con Ed25519; la clave pública va dentro del launcher (`launcher/src-tauri/network.config.json`). Los recursos integrados en la compilación, como Fabric Installer, están fijados por SHA-256 en `launcher/scripts/prepare-embedded-assets.mjs`.
+
+## Instalación
+
+Descarga el instalador de tu sistema desde [GitHub Releases](https://github.com/jjfrancoms/aureus-client/releases). Los instaladores todavía no tienen firma de código del sistema operativo, por eso Windows y macOS muestran un aviso la primera vez. Descarga Aureus solo desde esa página.
+
+### Windows 10 y 11
+
+1. Descarga el archivo `.msi` o el instalador `-setup.exe`.
+2. Ábrelo. Si aparece "Windows protegió su PC" (SmartScreen), pulsa **Más información** y luego **Ejecutar de todos modos**.
+3. Sigue el asistente. Las actualizaciones posteriores se instalan desde el launcher.
+
+### macOS (Intel y Apple Silicon)
+
+1. Descarga el archivo `.dmg`. Es un paquete universal: funciona en Mac con Intel y con Apple Silicon (M1 o posterior).
+2. Abre el `.dmg` y arrastra **Aureus Launcher** a **Aplicaciones**.
+3. La primera vez, macOS dice que no puede verificar al desarrollador. Haz clic derecho (o Control + clic) sobre la app en Aplicaciones y elige **Abrir**, y luego **Abrir** otra vez. En macOS 15 o posterior, si no aparece esa opción, ve a **Ajustes del Sistema → Privacidad y seguridad** y pulsa **Abrir igualmente** junto al aviso de Aureus.
+
+### Linux (x86_64)
+
+- **AppImage** (cualquier distribución): descárgalo, dale permiso de ejecución con `chmod +x Aureus*.AppImage` y ábrelo. Es el formato recomendado porque recibe las actualizaciones automáticas.
+- **Debian, Ubuntu y derivadas**: `sudo apt install ./Aureus*.deb`.
+- **Fedora y derivadas**: `sudo dnf install ./Aureus*.rpm`; en openSUSE, `sudo zypper install ./Aureus*.rpm`.
+
+Linux no pide firma de código. El launcher necesita WebKitGTK 4.1, que ya viene en las distribuciones de escritorio recientes; el `.deb` y el `.rpm` lo instalan como dependencia. Para guardar la sesión de Microsoft se usa el llavero del sistema (Secret Service, por ejemplo GNOME Keyring o KWallet).
+
+Aunque el launcher se instale bien, todavía no se puede jugar: falta que Mojang apruebe el inicio de sesión (ver "Estado de autenticación").
 
 ## Juego limpio
 
@@ -41,11 +81,25 @@ cd src-tauri
 cargo check
 ```
 
+Para generar un instalador local de prueba sin una clave privada de actualización:
+
+```bash
+cd launcher
+npm run tauri:build:local
+```
+
+Este paquete local no representa una versión oficial firmada. Las publicaciones
+oficiales conservan `createUpdaterArtifacts` activo y requieren los secretos
+`TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` en GitHub.
+
 ## Descargas y firma de código
 
-Las versiones oficiales se publican exclusivamente en [GitHub Releases](https://github.com/jjfrancoms/aureus-client/releases). Aureus ha solicitado participar en el programa gratuito de [SignPath Foundation](https://signpath.org/) para firmar los instaladores de Windows de este proyecto de código abierto. Las firmas se solicitarán desde GitHub Actions una vez que SignPath apruebe el proyecto; ningún mantenedor tendrá acceso directo a la clave privada de firma.
+Consulta la [Code signing policy](CODE_SIGNING_POLICY.md), que define alcance,
+procedencia de compilación y responsables de revisión y aprobación.
 
-Cada versión se construye desde una etiqueta pública `v*` mediante [`.github/workflows/package.yml`](.github/workflows/package.yml). El flujo compila el mod, instala dependencias desde los archivos de bloqueo, prepara los recursos integrados y genera por separado los paquetes de Windows y macOS. La publicación solo se hace visible cuando ambos trabajos terminan correctamente.
+Las versiones oficiales se publican exclusivamente en [GitHub Releases](https://github.com/jjfrancoms/aureus-client/releases). Los instaladores de Windows y macOS no tienen todavía firma de código del sistema operativo: la firma de los instaladores de Windows con [SignPath](https://signpath.org/) todavía está pendiente, así que Windows SmartScreen y macOS Gatekeeper pueden mostrar una advertencia al instalar. Las actualizaciones automáticas sí están firmadas con la clave del updater de Tauri y el launcher verifica esa firma antes de instalarlas.
+
+Cada versión se construye desde una etiqueta pública `v*` mediante [`.github/workflows/package.yml`](.github/workflows/package.yml). El flujo compila el mod, instala dependencias desde los archivos de bloqueo, prepara los recursos integrados y genera por separado los paquetes de Windows, macOS (universal) y Linux. La publicación solo se hace visible cuando los tres trabajos terminan correctamente.
 
 ### Verificación y reproducibilidad
 

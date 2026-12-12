@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::{distr::Alphanumeric, Rng};
 use serde::Deserialize;
@@ -15,7 +17,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
+pub mod benchmarks;
+pub mod content;
+pub mod discord;
+pub mod java_settings;
+pub mod logs;
+pub mod modes;
+pub mod network;
 pub mod professional;
+pub mod servers;
 pub mod version_manager;
 
 const CLIENT_ID: &str = "4e82ebb8-bdf1-48f8-a1c2-8a62cd1be7a8";
@@ -23,7 +33,6 @@ const MINECRAFT_VERSION: &str = "1.21.11";
 const MOD_FILE_NAME: &str = "aureus-client-minecraft-1.21.11.jar";
 const MOD_BYTES: &[u8] = include_bytes!("../../../outputs/aureus-client-minecraft-1.21.11.jar");
 const FABRIC_API_FILE_NAME: &str = "fabric-api-0.141.6+1.21.11.jar";
-const FABRIC_API_BYTES: &[u8] = include_bytes!("../../../outputs/fabric-api-0.141.6+1.21.11.jar");
 const FABRIC_INSTALLER_BYTES: &[u8] = include_bytes!("../../../outputs/fabric-installer-1.1.2.jar");
 const FABRIC_PROFILE: &str = "fabric-loader-0.19.3-1.21.11";
 const DEFAULT_RESOURCE_PACK_NAME: &str = "better-default-1.21.11.zip";
@@ -47,6 +56,7 @@ struct PendingLogin {
 struct AuthState {
     pending: Mutex<Option<PendingLogin>>,
     access_token: Mutex<Option<String>>,
+    refresh_token: Mutex<Option<String>>,
     minecraft_session: Mutex<Option<MinecraftSession>>,
 }
 
@@ -56,42 +66,6 @@ struct RuntimeState {
     game_pid: Mutex<Option<u32>>,
     started_at: Mutex<Option<u64>>,
 }
-
-const PERFORMANCE_MODS: &[(&str, &str)] = &[
-    ("sodium-fabric-0.8.14-beta.2+mc1.21.11.jar", "https://cdn.modrinth.com/data/AANobbMI/versions/vqUoGREs/sodium-fabric-0.8.14-beta.2%2Bmc1.21.11.jar"),
-    ("lithium-fabric-0.21.4+mc1.21.11.jar", "https://cdn.modrinth.com/data/gvQqBUqZ/versions/Ow7wA0kG/lithium-fabric-0.21.4%2Bmc1.21.11.jar"),
-    ("ImmediatelyFast-Fabric-1.14.3+1.21.11.jar", "https://cdn.modrinth.com/data/5ZwdcRci/versions/4EwhsTu7/ImmediatelyFast-Fabric-1.14.3%2B1.21.11.jar"),
-    ("ferritecore-8.2.0-fabric.jar", "https://cdn.modrinth.com/data/uXXizFIs/versions/Ii0gP3D8/ferritecore-8.2.0-fabric.jar"),
-    ("entityculling-fabric-1.10.5-mc1.21.11.jar", "https://cdn.modrinth.com/data/NNAgCjsB/versions/sP0vNbeN/entityculling-fabric-1.10.5-mc1.21.11.jar"),
-    ("moreculling-fabric-1.21.11-1.6.2.jar", "https://cdn.modrinth.com/data/51shyZVL/versions/wOzykoLV/moreculling-fabric-1.21.11-1.6.2.jar"),
-    ("cloth-config-21.11.153-fabric.jar", "https://cdn.modrinth.com/data/9s6osm5g/versions/xuX40TN5/cloth-config-21.11.153-fabric.jar"),
-    ("krypton-0.2.10.jar", "https://cdn.modrinth.com/data/fQEb0iXm/versions/O9LmWYR7/krypton-0.2.10.jar"),
-    ("BadOptimizations-2.4.1-1.21.11.jar", "https://cdn.modrinth.com/data/g96Z4WVZ/versions/Q3Dusz2j/BadOptimizations-2.4.1-1.21.11.jar"),
-    ("dynamic-fps-3.11.6+minecraft-1.21.11-fabric.jar", "https://cdn.modrinth.com/data/LQ3K71Q1/versions/Fab7e5Th/dynamic-fps-3.11.6%2Bminecraft-1.21.11-fabric.jar"),
-    ("sodium-extra-fabric-0.9.3+mc1.21.11.jar", "https://cdn.modrinth.com/data/PtjYWJkn/versions/taHK5pw1/sodium-extra-fabric-0.9.3%2Bmc1.21.11.jar"),
-    ("reeses-sodium-options-fabric-2.2.3+mc1.21.11.jar", "https://cdn.modrinth.com/data/Bh37bMuy/versions/P0MH4cn0/reeses-sodium-options-fabric-2.2.3%2Bmc1.21.11.jar"),
-    ("fabric-language-kotlin-1.13.13+kotlin.2.4.10.jar", "https://cdn.modrinth.com/data/Ha28R6CL/versions/bdhiINYC/fabric-language-kotlin-1.13.13%2Bkotlin.2.4.10.jar"),
-    ("yet_another_config_lib_v3-3.8.2+1.21.11-fabric.jar", "https://cdn.modrinth.com/data/1eAoo2KR/versions/pHWDw3Vc/yet_another_config_lib_v3-3.8.2%2B1.21.11-fabric.jar"),
-    ("zoomify-2.15.2+1.21.11.jar", "https://cdn.modrinth.com/data/w7ThoJFB/versions/gI5KZI8V/zoomify-2.15.2%2B1.21.11.jar"),
-    ("placeholder-api-2.8.2+1.21.10.jar", "https://cdn.modrinth.com/data/eXts2L7r/versions/qxjzQ9xY/placeholder-api-2.8.2%2B1.21.10.jar"),
-    ("modmenu-17.0.1-beta.1.jar", "https://cdn.modrinth.com/data/mOgUt4GM/versions/j2vTurvl/modmenu-17.0.1-beta.1.jar"),
-    ("BetterF3-17.0.0-Fabric-1.21.11.jar", "https://cdn.modrinth.com/data/8shC1gFX/versions/Qw1nhj7u/BetterF3-17.0.0-Fabric-1.21.11.jar"),
-    ("appleskin-fabric-mc1.21.11-3.0.8.jar", "https://cdn.modrinth.com/data/EsAfCjCV/versions/59ti1rvg/appleskin-fabric-mc1.21.11-3.0.8.jar"),
-    ("lambdynamiclights-4.9.1+1.21.11.jar", "https://cdn.modrinth.com/data/yBW8D80W/versions/5Tp7kdU0/lambdynamiclights-4.9.1%2B1.21.11.jar"),
-    ("capes-1.5.10+1.21.11-fabric.jar", "https://cdn.modrinth.com/data/89Wsn8GD/versions/GAQAG80Q/capes-1.5.10%2B1.21.11-fabric.jar"),
-    ("fast-ip-ping-v1.0.11-mc1.21.11-fabric.jar", "https://cdn.modrinth.com/data/9mtu0sUO/versions/E3Ei5xUe/fast-ip-ping-v1.0.11-mc1.21.11-fabric.jar"),
-    ("HudFabric-1.0.3-1.21.11.jar", "https://cdn.modrinth.com/data/jNODUcnv/versions/5G3wTf4Q/HudFabric-1.0.3-1.21.11.jar"),
-    ("shulkerboxtooltip-fabric-5.2.16+1.21.11.jar", "https://cdn.modrinth.com/data/2M01OLQq/versions/rZovgkWT/shulkerboxtooltip-fabric-5.2.16%2B1.21.11.jar"),
-    ("status-effect-bars-1.0.10.jar", "https://cdn.modrinth.com/data/x02cBj9Y/versions/iY0FQLmu/status-effect-bars-1.0.10.jar"),
-    ("InventoryProfilesNext-fabric-1.21.11-2.2.6.jar", "https://cdn.modrinth.com/data/O7RBXm3n/versions/YKjWPbto/InventoryProfilesNext-fabric-1.21.11-2.2.6.jar"),
-    ("libIPN-fabric-1.21.11-6.6.3.jar", "https://cdn.modrinth.com/data/onSQdWhM/versions/ByG214OZ/libIPN-fabric-1.21.11-6.6.3.jar"),
-    ("MouseTweaks-fabric-mc1.21.11-2.30.jar", "https://cdn.modrinth.com/data/aC3cM3Vq/versions/i1duwnJl/MouseTweaks-fabric-mc1.21.11-2.30.jar"),
-    ("xaerominimap-fabric-1.21.11-26.4.2.jar", "https://cdn.modrinth.com/data/1bokaNcj/versions/8MdqDp18/xaerominimap-fabric-1.21.11-26.4.2.jar"),
-    ("bettermounthud-1.2.6.jar", "https://cdn.modrinth.com/data/kqJFAPU9/versions/rXZxHSEZ/bettermounthud-1.2.6.jar"),
-    ("ItemCounter-1.0.1+1.21.8.jar", "https://cdn.modrinth.com/data/z2ktbVdj/versions/BvFvJJjV/ItemCounter-1.0.1%2B1.21.8.jar"),
-    ("settingsmanager-1.1.3+1.21.11.jar", "https://cdn.modrinth.com/data/1dU3bHt8/versions/hjWxcBAQ/settingsmanager-1.1.3%2B1.21.11.jar"),
-    ("voicechat-fabric-1.21.11-2.6.9.jar", "https://cdn.modrinth.com/data/9eGKb6K1/versions/YECcGHNV/voicechat-fabric-1.21.11-2.6.9.jar"),
-];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -226,9 +200,12 @@ fn save_stored_session(session: &MinecraftSession, expires_in: u64) -> Result<()
     .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-fn list_minecraft_accounts() -> Result<Vec<StoredAccountSummary>, String> {
-    let path = aureus_data_directory()?.join("accounts.json");
+fn accounts_path() -> Result<PathBuf, String> {
+    Ok(aureus_data_directory()?.join("accounts.json"))
+}
+
+fn read_account_summaries() -> Result<Vec<StoredAccountSummary>, String> {
+    let path = accounts_path()?;
     if !path.exists() {
         return Ok(Vec::new());
     }
@@ -236,34 +213,184 @@ fn list_minecraft_accounts() -> Result<Vec<StoredAccountSummary>, String> {
         .map_err(|error| error.to_string())
 }
 
+fn write_account_summaries(accounts: &[StoredAccountSummary]) -> Result<(), String> {
+    let path = accounts_path()?;
+    let temporary = path.with_extension("json.tmp");
+    fs::write(
+        &temporary,
+        serde_json::to_vec_pretty(accounts).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    replace_file(&temporary, &path)
+}
+
+fn account_entry(uuid: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("Aureus Launcher Account", uuid).map_err(|error| error.to_string())
+}
+
+fn refresh_entry(uuid: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("Aureus Launcher Refresh", uuid).map_err(|error| error.to_string())
+}
+
+fn save_refresh_token(uuid: &str, token: &str) -> Result<(), String> {
+    refresh_entry(uuid)?
+        .set_password(token)
+        .map_err(|error| error.to_string())
+}
+
+fn load_refresh_token(uuid: &str) -> Option<String> {
+    refresh_entry(uuid).ok()?.get_password().ok()
+}
+
+fn stored_account_session(uuid: &str) -> Option<StoredSession> {
+    let secret = account_entry(uuid).ok()?.get_password().ok()?;
+    serde_json::from_str(&secret).ok()
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+/// Un token se renueva si le quedan menos de cinco minutos.
+fn session_is_fresh(stored: &StoredSession, now: u64) -> bool {
+    stored.expires_at > now + 300
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountView {
+    username: String,
+    uuid: String,
+    active: bool,
+    /// Se puede abrir sin pedir la contraseña: token vigente o renovable.
+    ready: bool,
+}
+
 #[tauri::command]
-fn switch_minecraft_account(
+fn list_minecraft_accounts() -> Result<Vec<AccountView>, String> {
+    let now = unix_now();
+    Ok(read_account_summaries()?
+        .into_iter()
+        .map(|account| {
+            let fresh = stored_account_session(&account.uuid)
+                .map(|stored| session_is_fresh(&stored, now))
+                .unwrap_or(false);
+            AccountView {
+                ready: fresh || load_refresh_token(&account.uuid).is_some(),
+                username: account.username,
+                uuid: account.uuid,
+                active: account.active,
+            }
+        })
+        .collect())
+}
+
+async fn refresh_microsoft_token(refresh_token: &str) -> Result<TokenResponse, String> {
+    let response = reqwest::Client::new()
+        .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/token")
+        .form(&[
+            ("client_id", CLIENT_ID),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("scope", "XboxLive.signin offline_access"),
+        ])
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err("Microsoft no renovó la sesión; vuelve a iniciar con Microsoft".into());
+    }
+    response.json().await.map_err(|error| error.to_string())
+}
+
+/// Devuelve una sesión vigente para la cuenta, renovándola con el refresh
+/// token guardado si el token de Minecraft expiró o está por expirar.
+async fn fresh_account_session(uuid: &str) -> Result<MinecraftSession, String> {
+    let now = unix_now();
+    if let Some(stored) = stored_account_session(uuid) {
+        if session_is_fresh(&stored, now) {
+            let session = MinecraftSession {
+                username: stored.username,
+                uuid: stored.uuid,
+                _access_token: stored.access_token,
+            };
+            save_stored_session(&session, stored.expires_at.saturating_sub(now))?;
+            return Ok(session);
+        }
+    }
+    let refresh_token = load_refresh_token(uuid)
+        .ok_or("La sesión de esta cuenta expiró; vuelve a iniciar con Microsoft")?;
+    let token = refresh_microsoft_token(&refresh_token).await?;
+    let (session, expires_in) = minecraft_session_from_microsoft(&token.access_token).await?;
+    if session.uuid != uuid {
+        return Err("Microsoft devolvió otra cuenta; vuelve a iniciar sesión".into());
+    }
+    save_stored_session(&session, expires_in)?;
+    if let Some(rotated) = token.refresh_token {
+        save_refresh_token(uuid, &rotated)?;
+    }
+    Ok(session)
+}
+
+#[tauri::command]
+async fn switch_minecraft_account(
     uuid: String,
     auth: State<'_, AuthState>,
 ) -> Result<MinecraftSession, String> {
-    let secret = keyring::Entry::new("Aureus Launcher Account", &uuid)
-        .map_err(|error| error.to_string())?
-        .get_password()
-        .map_err(|_| "La sesión guardada ya no está disponible")?;
-    let stored: StoredSession = serde_json::from_str(&secret).map_err(|error| error.to_string())?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
-        .as_secs();
-    if stored.expires_at <= now {
-        return Err("La sesión expiró; vuelve a iniciar con Microsoft".into());
-    }
-    let session = MinecraftSession {
-        username: stored.username,
-        uuid: stored.uuid,
-        _access_token: stored.access_token,
-    };
-    save_stored_session(&session, stored.expires_at.saturating_sub(now))?;
+    let session = fresh_account_session(&uuid).await?;
     *auth
         .minecraft_session
         .lock()
         .map_err(|_| "Estado de autenticación bloqueado")? = Some(session.clone());
     Ok(session)
+}
+
+/// Llamado antes de jugar: renueva la cuenta activa si hace falta.
+#[tauri::command]
+async fn ensure_active_session(
+    auth: State<'_, AuthState>,
+) -> Result<Option<MinecraftSession>, String> {
+    let Some(active) = read_account_summaries()?
+        .into_iter()
+        .find(|account| account.active)
+    else {
+        return Ok(auth
+            .minecraft_session
+            .lock()
+            .map_err(|_| "Estado de autenticación bloqueado")?
+            .clone());
+    };
+    let session = fresh_account_session(&active.uuid).await?;
+    *auth
+        .minecraft_session
+        .lock()
+        .map_err(|_| "Estado de autenticación bloqueado")? = Some(session.clone());
+    Ok(Some(session))
+}
+
+#[tauri::command]
+fn remove_minecraft_account(uuid: String, auth: State<'_, AuthState>) -> Result<String, String> {
+    let mut accounts = read_account_summaries()?;
+    let removed = accounts
+        .iter()
+        .find(|account| account.uuid == uuid)
+        .cloned()
+        .ok_or("Esa cuenta no está guardada")?;
+    accounts.retain(|account| account.uuid != uuid);
+    write_account_summaries(&accounts)?;
+    let _ = account_entry(&uuid)?.delete_credential();
+    let _ = refresh_entry(&uuid)?.delete_credential();
+    if removed.active {
+        let _ = session_keyring()?.delete_credential();
+        *auth
+            .minecraft_session
+            .lock()
+            .map_err(|_| "Estado de autenticación bloqueado")? = None;
+    }
+    Ok(format!("{} se quitó de este equipo", removed.username))
 }
 
 #[tauri::command]
@@ -294,6 +421,7 @@ impl Default for AuthState {
         Self {
             pending: Mutex::new(None),
             access_token: Mutex::new(None),
+            refresh_token: Mutex::new(None),
             minecraft_session: Mutex::new(load_stored_session()),
         }
     }
@@ -342,13 +470,15 @@ struct LoginResult {
 struct TokenResponse {
     access_token: String,
     expires_in: u64,
+    #[serde(default)]
+    refresh_token: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LauncherStatus {
     client_id: &'static str,
-    minecraft_version: &'static str,
+    minecraft_version: String,
     minecraft_directory: Option<String>,
     mod_installed: bool,
     java_available: bool,
@@ -477,12 +607,21 @@ fn selected_instance_path() -> Result<PathBuf, String> {
     Ok(aureus_data_directory()?.join("selected-instance.txt"))
 }
 
+fn valid_local_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && !value.starts_with('.')
+        && value.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        })
+}
+
 fn read_selected_version() -> String {
     selected_version_path()
         .ok()
         .and_then(|path| fs::read_to_string(path).ok())
         .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+        .filter(|value| valid_local_identifier(value))
         .unwrap_or_else(|| MINECRAFT_VERSION.into())
 }
 fn read_selected_instance() -> String {
@@ -490,7 +629,7 @@ fn read_selected_instance() -> String {
         .ok()
         .and_then(|path| fs::read_to_string(path).ok())
         .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+        .filter(|value| valid_local_identifier(value))
         .unwrap_or_else(read_selected_version)
 }
 
@@ -571,12 +710,7 @@ fn selected_version_status() -> Result<SelectedVersionStatus, String> {
 
 #[tauri::command]
 fn select_version(version: String) -> Result<String, String> {
-    if version.is_empty()
-        || version.len() > 64
-        || !version
-            .chars()
-            .all(|value| value.is_ascii_alphanumeric() || matches!(value, '.' | '-' | '_'))
-    {
+    if !valid_local_identifier(&version) {
         return Err("Versión de Minecraft no válida".into());
     }
     fs::write(selected_version_path()?, &version).map_err(|error| error.to_string())?;
@@ -601,6 +735,7 @@ async fn install_selected_version(
     app: tauri::AppHandle,
     runtime: State<'_, RuntimeState>,
 ) -> Result<String, String> {
+    version_manager::reset_download_metrics();
     runtime.cancel_requested.store(false, Ordering::SeqCst);
     let version = read_selected_version();
     emit_launch(
@@ -627,6 +762,15 @@ async fn install_selected_version(
     let instance_dir = aureus_data_directory()?
         .join("instances-data")
         .join(&version);
+    if instance_dir.join("aureus-instance.json").exists() {
+        emit_launch(
+            &app,
+            58,
+            "Respaldo",
+            "Guardando la instalación actual antes de reparar",
+        );
+        professional::create_instance_backup(version.clone())?;
+    }
     fs::write(selected_instance_path()?, &version).map_err(|error| error.to_string())?;
     fs::create_dir_all(instance_dir.join("mods")).map_err(|error| error.to_string())?;
     fs::create_dir_all(instance_dir.join("resourcepacks")).map_err(|error| error.to_string())?;
@@ -670,21 +814,7 @@ async fn install_selected_version(
             "Fabric",
             format!("Instalando Fabric Loader {loader_version}"),
         );
-        let installer = std::env::temp_dir().join("aureus-fabric-installer-general.jar");
-        fs::write(&installer, FABRIC_INSTALLER_BYTES).map_err(|error| error.to_string())?;
-        let output = std::process::Command::new(&java_path)
-            .arg("-jar")
-            .arg(&installer)
-            .arg("client")
-            .arg("-dir")
-            .arg(&minecraft)
-            .arg("-mcversion")
-            .arg(&version)
-            .arg("-loader")
-            .arg(loader_version)
-            .output()
-            .map_err(|error| format!("No se pudo ejecutar Fabric Installer: {error}"))?;
-        let _ = fs::remove_file(installer);
+        let output = run_fabric_installer(&java_path, &minecraft, &version, loader_version)?;
         if output.status.success() {
             ensure_not_cancelled(&runtime)?;
             emit_launch(
@@ -739,6 +869,250 @@ async fn install_selected_version(
         format!("Minecraft {version} preparado con Fabric y {mod_count} mods compatibles")
     } else {
         format!("Minecraft {version} preparado en modo Vanilla; Fabric no está disponible")
+    })
+}
+
+fn run_fabric_installer(
+    java_path: &Path,
+    minecraft: &Path,
+    version: &str,
+    loader_version: &str,
+) -> Result<std::process::Output, String> {
+    let installer = std::env::temp_dir().join(format!(
+        "aureus-fabric-installer-{}.jar",
+        std::process::id()
+    ));
+    fs::write(&installer, FABRIC_INSTALLER_BYTES).map_err(|error| error.to_string())?;
+    let mut command = std::process::Command::new(java_path);
+    #[cfg(target_os = "windows")]
+    command.creation_flags(0x08000000);
+    let output = command
+        .arg("-jar")
+        .arg(&installer)
+        .arg("client")
+        .arg("-dir")
+        .arg(minecraft)
+        .arg("-mcversion")
+        .arg(version)
+        .arg("-loader")
+        .arg(loader_version)
+        .output()
+        .map_err(|error| format!("No se pudo ejecutar Fabric Installer: {error}"));
+    let _ = fs::remove_file(installer);
+    output
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NetworkSyncResult {
+    instance_id: String,
+    name: String,
+    address: String,
+    minecraft: String,
+    downloaded: usize,
+    unchanged: usize,
+    removed: usize,
+    disabled: Vec<String>,
+    memory_mb: u32,
+    memory_warning: Option<String>,
+}
+
+/// Solo una sincronización a la vez: la de segundo plano y la de Jugar
+/// escriben en la misma carpeta.
+static NETWORK_SYNC_BUSY: AtomicBool = AtomicBool::new(false);
+
+struct NetworkSyncGuard;
+
+impl NetworkSyncGuard {
+    fn acquire() -> Result<Self, String> {
+        NETWORK_SYNC_BUSY
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .map(|_| Self)
+            .map_err(|_| "Ya se está actualizando un servidor; espera a que termine".to_string())
+    }
+}
+
+impl Drop for NetworkSyncGuard {
+    fn drop(&mut self) {
+        NETWORK_SYNC_BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
+fn emit_sync(
+    app: &tauri::AppHandle,
+    quiet: bool,
+    percent: u8,
+    stage: &'static str,
+    detail: impl Into<String>,
+) {
+    let event = if quiet { "network-prefetch" } else { "launch-progress" };
+    let _ = app.emit(
+        event,
+        LaunchProgress {
+            percent,
+            stage,
+            detail: detail.into(),
+        },
+    );
+}
+
+/// Prepara (si hace falta) Minecraft, Java y Fabric para un servidor de la red
+/// y deja la carpeta de mods exactamente como la publicó el owner.
+#[tauri::command]
+async fn sync_network_server(
+    app: tauri::AppHandle,
+    runtime: State<'_, RuntimeState>,
+    id: String,
+    quiet: Option<bool>,
+) -> Result<NetworkSyncResult, String> {
+    // quiet: preparación en segundo plano al abrir el launcher. No muestra
+    // el progreso de inicio ni cambia la instancia seleccionada.
+    let quiet = quiet.unwrap_or(false);
+    let _guard = NetworkSyncGuard::acquire()?;
+    runtime.cancel_requested.store(false, Ordering::SeqCst);
+    if !quiet {
+        version_manager::reset_download_metrics();
+    }
+    let config = network::NetworkConfig::embedded()?;
+    let client = network::http_client(&config)?;
+    emit_sync(&app, quiet, 4, "Red", "Comprobando la lista firmada de servidores");
+    let loaded = network::load_index(&config, &client).await?;
+    let entry = loaded
+        .index
+        .servers
+        .iter()
+        .find(|server| server.id == id)
+        .cloned()
+        .ok_or("Ese servidor ya no está en la red")?;
+    let address = servers::ServerAddress::parse(&entry.address)?;
+    let manifest = network::load_manifest(&config, &client, &entry).await?;
+    let instance_id = network::server_instance_id(&entry.id);
+    let instance_dir = professional::instance_root(&instance_id)?;
+    fs::create_dir_all(instance_dir.join("mods")).map_err(|error| error.to_string())?;
+    let version = manifest.minecraft.clone();
+    let loader = manifest.loader.version.clone();
+    let descriptor_path = instance_dir.join("aureus-instance.json");
+    let current: Option<serde_json::Value> = fs::read(&descriptor_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let base_ready = current.as_ref().is_some_and(|value| {
+        value["version"] == version.as_str()
+            && value["loaderVersion"] == loader.as_str()
+            && value["state"] == "fabric-ready"
+            && ["versionJson", "clientJar", "javaPath"].iter().all(|key| {
+                value[*key]
+                    .as_str()
+                    .is_some_and(|path| Path::new(path).exists())
+            })
+    });
+    let mut descriptor = if base_ready {
+        current.unwrap_or_default()
+    } else {
+        if loaded.from_cache {
+            return Err("Sin conexión: no se puede preparar este servidor por primera vez".into());
+        }
+        let minecraft = minecraft_directory()
+            .ok_or("No se pudo localizar la carpeta compartida de Minecraft")?;
+        let official = reqwest::Client::builder()
+            .user_agent(concat!("Aureus-Launcher/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|error| error.to_string())?;
+        emit_sync(&app, quiet, 10, "Minecraft", format!("Preparando Minecraft {version}"));
+        let installed =
+            version_manager::install_official_version(&version, &minecraft, &official).await?;
+        ensure_not_cancelled(&runtime)?;
+        let launch_meta = version_manager::read_launch_metadata(&installed.version_json)?;
+        emit_sync(&app, quiet, 22, "Java", format!("Preparando Java {}", launch_meta.java_major));
+        let java_path = version_manager::ensure_java_runtime(
+            launch_meta.java_major,
+            &aureus_data_directory()?.join("runtimes"),
+            &official,
+        )
+        .await?;
+        ensure_not_cancelled(&runtime)?;
+        emit_sync(&app, quiet, 28, "Fabric", format!("Instalando Fabric Loader {loader}"));
+        let output = run_fabric_installer(&java_path, &minecraft, &version, &loader)?;
+        if !output.status.success() {
+            return Err(format!(
+                "Fabric Loader {loader} no se pudo instalar para Minecraft {version}"
+            ));
+        }
+        serde_json::json!({
+            "version": version, "versionJson": installed.version_json, "clientJar": installed.client_jar,
+            "assetIndex": installed.asset_index_id, "gameDirectory": instance_dir,
+            "state": "fabric-ready", "loaderVersion": loader, "javaPath": java_path
+        })
+    };
+    ensure_not_cancelled(&runtime)?;
+    let include_aureus = manifest.include_aureus_mod && version == MINECRAFT_VERSION;
+    let aureus_path = instance_dir.join("mods").join(MOD_FILE_NAME);
+    if include_aureus {
+        fs::write(&aureus_path, MOD_BYTES).map_err(|error| error.to_string())?;
+    } else if aureus_path.exists() {
+        fs::remove_file(&aureus_path).map_err(|error| error.to_string())?;
+    }
+    let extra: Vec<&str> = if include_aureus { vec![MOD_FILE_NAME] } else { Vec::new() };
+    let previous = network::read_state(&instance_dir);
+    let plan = network::plan_sync(&instance_dir, &manifest, &previous, &extra)?;
+    let progress_app = app.clone();
+    let server_name = entry.name.clone();
+    let progress = move |done: usize, total: usize, path: &str| {
+        let percent = if total == 0 { 90 } else { 35 + (done * 55 / total) as u8 };
+        let detail = if total == 0 {
+            format!("{server_name}: archivos verificados")
+        } else if path.is_empty() {
+            format!("{server_name}: descargando {total} archivos")
+        } else {
+            format!("{server_name}: {done} de {total} · {path}")
+        };
+        emit_sync(&progress_app, quiet, percent, "Mods", detail);
+    };
+    let outcome = network::apply_plan(
+        &client,
+        &instance_dir,
+        &manifest,
+        &entry.manifest.sha512,
+        plan,
+        &runtime.cancel_requested,
+        &progress,
+    )
+    .await?;
+    descriptor["modCount"] = serde_json::json!(manifest
+        .files
+        .iter()
+        .filter(|file| file.path.starts_with("mods/"))
+        .count()
+        + usize::from(include_aureus));
+    descriptor["networkServer"] = serde_json::json!(entry.id);
+    fs::write(
+        &descriptor_path,
+        serde_json::to_vec_pretty(&descriptor).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let java_path = descriptor["javaPath"].as_str().map(str::to_string);
+    let (memory_mb, memory_warning) = professional::register_named_instance(
+        &instance_id,
+        &entry.name,
+        &version,
+        java_path,
+        manifest.memory.as_ref(),
+    )?;
+    if !quiet {
+        fs::write(selected_instance_path()?, &instance_id).map_err(|error| error.to_string())?;
+        fs::write(selected_version_path()?, &version).map_err(|error| error.to_string())?;
+    }
+    emit_sync(&app, quiet, 95, "Listo", format!("{} está al día", entry.name));
+    Ok(NetworkSyncResult {
+        instance_id,
+        name: entry.name,
+        address: address.display(),
+        minecraft: version,
+        downloaded: outcome.downloaded,
+        unchanged: outcome.unchanged,
+        removed: outcome.removed,
+        disabled: outcome.disabled,
+        memory_mb,
+        memory_warning,
     })
 }
 
@@ -833,7 +1207,7 @@ fn collect_diagnostics() -> Result<DiagnosticsReport, String> {
         .unwrap_or_else(|_| "Java no detectado".into());
     let managed_log = aureus_data_directory()?
         .join("logs")
-        .join(format!("minecraft-{}-latest.log", read_selected_version()));
+        .join(logs::launcher_log_name(&read_selected_instance()));
     let latest_log = if managed_log.exists() {
         managed_log
     } else {
@@ -880,10 +1254,25 @@ fn minecraft_directory() -> Option<PathBuf> {
 #[tauri::command]
 fn launcher_status() -> LauncherStatus {
     let minecraft = minecraft_directory();
-    let mod_installed = minecraft
+    let version = read_selected_version();
+    let instance_root = aureus_data_directory()
+        .unwrap_or_else(|_| PathBuf::new())
+        .join("instances-data")
+        .join(read_selected_instance());
+    let descriptor = fs::read(instance_root.join("aureus-instance.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    let fabric_installed = descriptor
         .as_ref()
-        .map(|path| path.join("mods").join(MOD_FILE_NAME).exists())
-        .unwrap_or(false);
+        .and_then(|value| value["state"].as_str())
+        == Some("fabric-ready");
+    let mod_installed = fabric_installed
+        && fs::read_dir(instance_root.join("mods"))
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .any(|entry| entry.path().extension().and_then(|value| value.to_str()) == Some("jar"));
     let java_available = version_manager::find_java(
         &aureus_data_directory()
             .unwrap_or_else(|_| PathBuf::new())
@@ -894,112 +1283,31 @@ fn launcher_status() -> LauncherStatus {
             .arg("-version")
             .output()
             .is_ok();
-    let fabric_installed = minecraft
-        .as_ref()
-        .map(|path| {
-            path.join("versions")
-                .join(FABRIC_PROFILE)
-                .join(format!("{FABRIC_PROFILE}.json"))
-                .exists()
-        })
-        .unwrap_or(false);
-    let fabric_api_installed = minecraft
-        .as_ref()
-        .map(|path| path.join("mods").join(FABRIC_API_FILE_NAME).exists())
-        .unwrap_or(false);
+    let fabric_api_installed = fs::read_dir(instance_root.join("mods"))
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("fabric-api-")
+        });
 
     LauncherStatus {
         client_id: CLIENT_ID,
-        minecraft_version: MINECRAFT_VERSION,
-        minecraft_directory: minecraft.map(|path| path.display().to_string()),
+        minecraft_version: version,
+        minecraft_directory: descriptor
+            .as_ref()
+            .and_then(|value| value["gameDirectory"].as_str())
+            .map(str::to_owned)
+            .or_else(|| minecraft.map(|path| path.display().to_string())),
         mod_installed,
         java_available,
         fabric_installed,
         fabric_api_installed,
     }
-}
-
-#[tauri::command]
-fn install_aureus_mod() -> Result<String, String> {
-    let minecraft = minecraft_directory().ok_or("No se pudo localizar la carpeta de Minecraft")?;
-    let mods = minecraft.join("mods");
-    fs::create_dir_all(&mods).map_err(|error| error.to_string())?;
-    let destination = mods.join(MOD_FILE_NAME);
-    fs::write(&destination, MOD_BYTES).map_err(|error| error.to_string())?;
-    Ok(destination.display().to_string())
-}
-
-#[tauri::command]
-async fn prepare_minecraft() -> Result<String, String> {
-    let minecraft = minecraft_directory().ok_or("No se pudo localizar la carpeta de Minecraft")?;
-    fs::create_dir_all(&minecraft).map_err(|error| error.to_string())?;
-
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("Aureus-Launcher/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let java = version_manager::ensure_java_runtime(
-        21,
-        &aureus_data_directory()?.join("runtimes"),
-        &client,
-    )
-    .await?;
-
-    let installer = std::env::temp_dir().join("aureus-fabric-installer-1.1.2.jar");
-    fs::write(&installer, FABRIC_INSTALLER_BYTES).map_err(|error| error.to_string())?;
-    let mut installer_command = std::process::Command::new(java);
-    #[cfg(target_os = "windows")]
-    installer_command.creation_flags(0x08000000);
-    let install_result = installer_command
-        .arg("-jar")
-        .arg(&installer)
-        .arg("client")
-        .arg("-dir")
-        .arg(&minecraft)
-        .arg("-mcversion")
-        .arg(MINECRAFT_VERSION)
-        .arg("-loader")
-        .arg("0.19.3")
-        .output()
-        .map_err(|error| format!("No se pudo ejecutar Java: {error}"))?;
-    let _ = fs::remove_file(&installer);
-    if !install_result.status.success() {
-        return Err(format!(
-            "Fabric no pudo instalarse: {}",
-            String::from_utf8_lossy(&install_result.stderr)
-        ));
-    }
-
-    let mods = minecraft.join("mods");
-    fs::create_dir_all(&mods).map_err(|error| error.to_string())?;
-    fs::write(mods.join(FABRIC_API_FILE_NAME), FABRIC_API_BYTES)
-        .map_err(|error| error.to_string())?;
-    fs::write(mods.join(MOD_FILE_NAME), MOD_BYTES).map_err(|error| error.to_string())?;
-    for (file_name, url) in PERFORMANCE_MODS {
-        let destination = mods.join(file_name);
-        if destination.exists() {
-            continue;
-        }
-        let response = client
-            .get(*url)
-            .send()
-            .await
-            .map_err(|error| format!("No se pudo descargar {file_name}: {error}"))?;
-        if !response.status().is_success() {
-            return Err(format!(
-                "No se pudo descargar {file_name}: HTTP {}",
-                response.status()
-            ));
-        }
-        let bytes = response.bytes().await.map_err(|error| error.to_string())?;
-        let temporary = destination.with_extension("jar.part");
-        fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
-        replace_file(&temporary, &destination)?;
-    }
-    Ok(format!(
-        "Minecraft {MINECRAFT_VERSION}, Aureus y {} optimizadores están listos",
-        PERFORMANCE_MODS.len()
-    ))
 }
 
 fn library_path_from_name(root: &std::path::Path, name: &str) -> Option<PathBuf> {
@@ -1022,23 +1330,15 @@ fn library_path_from_name(root: &std::path::Path, name: &str) -> Option<PathBuf>
     )
 }
 
-fn newest_natives_directory(minecraft: &std::path::Path) -> Result<PathBuf, String> {
-    let bin = minecraft.join("bin");
-    fs::read_dir(&bin).map_err(|error| error.to_string())?
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().is_dir())
-        .max_by_key(|entry| entry.metadata().and_then(|value| value.modified()).ok())
-        .map(|entry| entry.path())
-        .ok_or("No se encontraron los componentes nativos. Inicia Minecraft una vez desde el launcher oficial.".into())
-}
-
 fn ensure_default_resource_pack(minecraft: &std::path::Path) -> Result<(), String> {
     let resourcepacks = minecraft.join("resourcepacks");
     fs::create_dir_all(&resourcepacks).map_err(|error| error.to_string())?;
     let pack = resourcepacks.join(DEFAULT_RESOURCE_PACK_NAME);
-    if !pack.exists() {
-        fs::write(&pack, DEFAULT_RESOURCE_PACK_BYTES).map_err(|error| error.to_string())?;
+    if pack.exists() || resourcepacks.join(format!("{DEFAULT_RESOURCE_PACK_NAME}.disabled")).exists() {
+        // Ya se instaló antes: respeta si el usuario lo desactivó.
+        return Ok(());
     }
+    fs::write(&pack, DEFAULT_RESOURCE_PACK_BYTES).map_err(|error| error.to_string())?;
     let options_path = minecraft.join("options.txt");
     let contents = fs::read_to_string(&options_path).unwrap_or_default();
     let pack_id = format!("file/{DEFAULT_RESOURCE_PACK_NAME}");
@@ -1069,312 +1369,6 @@ fn ensure_default_resource_pack(minecraft: &std::path::Path) -> Result<(), Strin
         ));
     }
     fs::write(options_path, format!("{}\n", lines.join("\n"))).map_err(|error| error.to_string())
-}
-
-fn ensure_memory_saver_options(minecraft: &std::path::Path) -> Result<(), String> {
-    let options_path = minecraft.join("options.txt");
-    let contents = fs::read_to_string(&options_path).unwrap_or_default();
-    let settings = [
-        ("ao", "false"),
-        ("enableVsync", "false"),
-        ("entityDistanceScaling", "0.5"),
-        ("entityShadows", "false"),
-        ("graphicsPreset", "\"fast\""),
-        ("maxFps", "90"),
-        ("mipmapLevels", "0"),
-        ("particles", "2"),
-        ("renderClouds", "\"false\""),
-        ("renderDistance", "12"),
-        ("simulationDistance", "8"),
-        ("biomeBlendRadius", "0"),
-        ("menuBackgroundBlurriness", "0"),
-        ("improvedTransparency", "false"),
-    ];
-    let mut found = std::collections::HashSet::new();
-    let mut lines: Vec<String> = contents
-        .lines()
-        .map(|line| {
-            let Some((key, _)) = line.split_once(':') else {
-                return line.to_string();
-            };
-            if let Some((_, value)) = settings.iter().find(|(name, _)| *name == key) {
-                found.insert(key.to_string());
-                format!("{key}:{value}")
-            } else {
-                line.to_string()
-            }
-        })
-        .collect();
-    for (key, value) in settings {
-        if !found.contains(key) {
-            lines.push(format!("{key}:{value}"));
-        }
-    }
-    fs::write(options_path, format!("{}\n", lines.join("\n"))).map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-fn launch_minecraft(
-    app: tauri::AppHandle,
-    auth: State<'_, AuthState>,
-    runtime: State<'_, RuntimeState>,
-) -> Result<String, String> {
-    runtime.cancel_requested.store(false, Ordering::SeqCst);
-    if runtime
-        .game_pid
-        .lock()
-        .map_err(|_| "Estado del proceso bloqueado")?
-        .is_some()
-    {
-        return Err("Minecraft ya está ejecutándose".into());
-    }
-    emit_launch(&app, 8, "Sesión", "Comprobando la cuenta de Minecraft");
-    ensure_not_cancelled(&runtime)?;
-    let session = auth
-        .minecraft_session
-        .lock()
-        .map_err(|_| "Estado de autenticación bloqueado")?
-        .clone()
-        .ok_or("Inicia sesión con Microsoft desde Cuenta antes de jugar")?;
-    emit_launch(
-        &app,
-        18,
-        "Sesión",
-        format!("Cuenta verificada: {}", session.username),
-    );
-    let minecraft = minecraft_directory().ok_or("No se pudo localizar Minecraft")?;
-    ensure_default_resource_pack(&minecraft)?;
-    if matches!(
-        read_instances()?
-            .first()
-            .map(|item| item.performance_profile.as_str()),
-        Some("MEMORY_SAVER" | "CUSTOM")
-    ) {
-        ensure_memory_saver_options(&minecraft)?;
-    }
-    emit_launch(
-        &app,
-        28,
-        "Archivos",
-        "Leyendo Minecraft 1.21.11 y Fabric 0.19.3",
-    );
-    ensure_not_cancelled(&runtime)?;
-    let base_json: serde_json::Value = serde_json::from_slice(
-        &fs::read(minecraft.join("versions/1.21.11/1.21.11.json"))
-            .map_err(|_| "Faltan los archivos base de Minecraft 1.21.11")?,
-    )
-    .map_err(|error| error.to_string())?;
-    let fabric_json: serde_json::Value = serde_json::from_slice(
-        &fs::read(
-            minecraft
-                .join("versions")
-                .join(FABRIC_PROFILE)
-                .join(format!("{FABRIC_PROFILE}.json")),
-        )
-        .map_err(|_| "Falta el perfil de Fabric")?,
-    )
-    .map_err(|error| error.to_string())?;
-
-    let libraries_root = minecraft.join("libraries");
-    let mut classpath: Vec<PathBuf> = Vec::new();
-    for library in base_json["libraries"].as_array().into_iter().flatten() {
-        let Some(path) = library["downloads"]["artifact"]["path"].as_str() else {
-            continue;
-        };
-        if path.contains("natives-linux")
-            || path.contains("natives-windows")
-            || path.contains("linux-")
-            || path.contains("windows-")
-        {
-            continue;
-        }
-        let full = libraries_root.join(path);
-        if full.exists() {
-            classpath.push(full);
-        }
-    }
-    for library in fabric_json["libraries"].as_array().into_iter().flatten() {
-        if let Some(name) = library["name"].as_str() {
-            if let Some(path) = library_path_from_name(&libraries_root, name) {
-                if path.exists() {
-                    classpath.push(path);
-                }
-            }
-        }
-    }
-    let client_jar = minecraft
-        .join("versions")
-        .join(FABRIC_PROFILE)
-        .join(format!("{FABRIC_PROFILE}.jar"));
-    if !client_jar.exists() {
-        return Err("Falta el cliente de Minecraft preparado por Fabric".into());
-    }
-    classpath.push(client_jar);
-    emit_launch(
-        &app,
-        48,
-        "Librerías",
-        format!("{} componentes preparados", classpath.len()),
-    );
-    ensure_not_cancelled(&runtime)?;
-    let separator = if cfg!(target_os = "windows") {
-        ";"
-    } else {
-        ":"
-    };
-    let classpath = classpath
-        .iter()
-        .map(|path| path.to_string_lossy())
-        .collect::<Vec<_>>()
-        .join(separator);
-    let natives = newest_natives_directory(&minecraft)?;
-    emit_launch(&app, 62, "Sistema", "Componentes nativos preparados");
-    let instance = read_instances()?
-        .into_iter()
-        .next()
-        .unwrap_or(default_instance()?);
-    let memory = instance.memory_mb.clamp(2048, 16384);
-    let log_config = minecraft.join("assets/log_configs/client-1.21.2.xml");
-
-    #[cfg(target_os = "macos")]
-    let bundled_java = minecraft.join(
-        "runtime/java-runtime-delta/mac-os/java-runtime-delta/jre.bundle/Contents/Home/bin/java",
-    );
-    #[cfg(target_os = "windows")]
-    let bundled_java =
-        minecraft.join("runtime/java-runtime-delta/windows-x64/java-runtime-delta/bin/javaw.exe");
-    #[cfg(target_os = "linux")]
-    let bundled_java =
-        minecraft.join("runtime/java-runtime-delta/linux/java-runtime-delta/bin/java");
-    let java: PathBuf = if bundled_java.exists() {
-        bundled_java
-    } else {
-        PathBuf::from("java")
-    };
-    emit_launch(
-        &app,
-        74,
-        "Java",
-        format!(
-            "Memoria: {} GB · Perfil: {}",
-            memory / 1024,
-            instance.performance_profile
-        ),
-    );
-    ensure_not_cancelled(&runtime)?;
-
-    let log_dir = aureus_data_directory()?.join("logs");
-    fs::create_dir_all(&log_dir).map_err(|error| error.to_string())?;
-    let stdout =
-        File::create(log_dir.join("minecraft-latest.log")).map_err(|error| error.to_string())?;
-    let stderr = stdout.try_clone().map_err(|error| error.to_string())?;
-    let mut command = std::process::Command::new(java);
-    command.current_dir(&minecraft);
-    #[cfg(target_os = "windows")]
-    command.creation_flags(0x08000000);
-    #[cfg(target_os = "macos")]
-    command.arg("-XstartOnFirstThread");
-    command
-        .arg("-Xss1M")
-        .arg("-Xms512M")
-        .arg(format!("-Xmx{memory}M"))
-        .arg("-XX:+UseG1GC")
-        .arg("-XX:+ParallelRefProcEnabled")
-        .arg("-XX:+UseStringDeduplication")
-        .arg("-XX:MinHeapFreeRatio=10")
-        .arg("-XX:MaxHeapFreeRatio=30")
-        .arg(format!("-Djava.library.path={}", natives.display()))
-        .arg(format!("-Djna.tmpdir={}", natives.display()))
-        .arg(format!(
-            "-Dorg.lwjgl.system.SharedLibraryExtractPath={}",
-            natives.display()
-        ))
-        .arg(format!("-Dio.netty.native.workdir={}", natives.display()))
-        .arg("-Dminecraft.launcher.brand=aureus-launcher")
-        .arg(format!(
-            "-Dminecraft.launcher.version={}",
-            env!("CARGO_PKG_VERSION")
-        ));
-    if log_config.exists() {
-        command.arg(format!(
-            "-Dlog4j.configurationFile={}",
-            log_config.display()
-        ));
-    }
-    emit_launch(&app, 88, "Fabric", "Cargando Fabric API y Aureus Client");
-    ensure_not_cancelled(&runtime)?;
-    let mut child = command
-        .arg("-cp")
-        .arg(classpath)
-        .arg("net.fabricmc.loader.impl.launch.knot.KnotClient")
-        .arg("--username")
-        .arg(&session.username)
-        .arg("--version")
-        .arg(FABRIC_PROFILE)
-        .arg("--gameDir")
-        .arg(&minecraft)
-        .arg("--assetsDir")
-        .arg(minecraft.join("assets"))
-        .arg("--assetIndex")
-        .arg(base_json["assetIndex"]["id"].as_str().unwrap_or("29"))
-        .arg("--uuid")
-        .arg(&session.uuid)
-        .arg("--accessToken")
-        .arg(&session._access_token)
-        .arg("--clientId")
-        .arg(CLIENT_ID)
-        .arg("--xuid")
-        .arg("")
-        .arg("--versionType")
-        .arg("release")
-        .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr))
-        .spawn()
-        .map_err(|error| format!("No se pudo iniciar Minecraft: {error}"))?;
-    let pid = child.id();
-    *runtime
-        .game_pid
-        .lock()
-        .map_err(|_| "Estado del proceso bloqueado")? = Some(pid);
-    *runtime
-        .started_at
-        .lock()
-        .map_err(|_| "Estado del proceso bloqueado")? = Some(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_secs(),
-    );
-    emit_launch(
-        &app,
-        100,
-        "Jugando",
-        format!("Minecraft iniciado como {}", session.username),
-    );
-    let monitor_app = app.clone();
-    std::thread::spawn(move || {
-        let message = match child.wait() {
-            Ok(status) if status.success() => "Minecraft se cerró correctamente".to_string(),
-            Ok(status) => format!(
-                "Minecraft se cerró con código {}",
-                status.code().unwrap_or(-1)
-            ),
-            Err(error) => format!("No se pudo supervisar Minecraft: {error}"),
-        };
-        if let Ok(mut running_pid) = monitor_app.state::<RuntimeState>().game_pid.lock() {
-            if *running_pid == Some(pid) {
-                *running_pid = None;
-            }
-        }
-        if let Ok(mut started_at) = monitor_app.state::<RuntimeState>().started_at.lock() {
-            *started_at = None;
-        }
-        let _ = monitor_app.emit("game-state", message);
-    });
-    Ok(format!(
-        "Minecraft iniciado directamente como {} (PID {})",
-        session.username, pid
-    ))
 }
 
 fn replace_launch_tokens(
@@ -1436,12 +1430,32 @@ fn replace_launch_tokens(
         })
 }
 
+/// Argumentos para entrar directo a un servidor. Desde 1.20 Minecraft usa
+/// `--quickPlayMultiplayer`; las versiones anteriores aceptan `--server`.
+fn server_join_arguments(version_json_text: &str, server: &servers::ServerAddress) -> Vec<String> {
+    if version_json_text.contains("quickPlayMultiplayer") {
+        vec!["--quickPlayMultiplayer".into(), server.display()]
+    } else {
+        vec![
+            "--server".into(),
+            server.host.clone(),
+            "--port".into(),
+            server.port.to_string(),
+        ]
+    }
+}
+
 #[tauri::command]
 fn launch_selected_minecraft(
     app: tauri::AppHandle,
     auth: State<'_, AuthState>,
     runtime: State<'_, RuntimeState>,
+    server: Option<String>,
 ) -> Result<String, String> {
+    let server = server
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| servers::ServerAddress::parse(&value))
+        .transpose()?;
     let version = read_selected_version();
     let instance_id = read_selected_instance();
     if runtime
@@ -1461,7 +1475,8 @@ fn launch_selected_minecraft(
     let instance_dir = aureus_data_directory()?
         .join("instances-data")
         .join(&instance_id);
-    if version == MINECRAFT_VERSION {
+    // En los servidores de la red los packs los decide el owner.
+    if version == MINECRAFT_VERSION && !network::is_server_instance(&instance_id) {
         ensure_default_resource_pack(&instance_dir)?;
     }
     let descriptor: InstanceDescriptor = serde_json::from_slice(
@@ -1539,7 +1554,7 @@ fn launch_selected_minecraft(
     fs::create_dir_all(&descriptor.game_directory).map_err(|error| error.to_string())?;
     let log_dir = aureus_data_directory()?.join("logs");
     fs::create_dir_all(&log_dir).map_err(|error| error.to_string())?;
-    let stdout = File::create(log_dir.join(format!("minecraft-{version}-latest.log")))
+    let stdout = File::create(log_dir.join(logs::launcher_log_name(&instance_id)))
         .map_err(|error| error.to_string())?;
     let stderr = stdout.try_clone().map_err(|error| error.to_string())?;
     emit_launch(
@@ -1602,6 +1617,11 @@ fn launch_selected_minecraft(
             &height.to_string(),
         ]);
     }
+    if let Some(server) = &server {
+        let version_text = fs::read_to_string(&descriptor.version_json).unwrap_or_default();
+        command.args(server_join_arguments(&version_text, server));
+        emit_launch(&app, 80, "Servidor", format!("Entrando a {}", server.display()));
+    }
     let mut child = command
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
@@ -1627,9 +1647,19 @@ fn launch_selected_minecraft(
         "Jugando",
         format!("Minecraft {version} iniciado"),
     );
+    let presence_info = discord::PresenceInfo {
+        version: version.clone(),
+        mode: modes::active_mode_label(&instance_id),
+        server: server.as_ref().map(|value| value.display()),
+        started_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0),
+    };
     let monitor = app.clone();
     let monitored_version = version.clone();
     std::thread::spawn(move || {
+        let presence = discord::start(presence_info);
         let message = child
             .wait()
             .map(|status| {
@@ -1640,6 +1670,7 @@ fn launch_selected_minecraft(
                 }
             })
             .unwrap_or_else(|error| error.to_string());
+        drop(presence);
         if let Ok(mut value) = monitor.state::<RuntimeState>().game_pid.lock() {
             *value = None;
         }
@@ -1828,6 +1859,10 @@ async fn complete_microsoft_login(auth: State<'_, AuthState>) -> Result<LoginRes
     }
     let token: TokenResponse = response.json().await.map_err(|error| error.to_string())?;
     *auth
+        .refresh_token
+        .lock()
+        .map_err(|_| "Estado de autenticación bloqueado")? = token.refresh_token.clone();
+    *auth
         .access_token
         .lock()
         .map_err(|_| "Estado de autenticación bloqueado")? = Some(token.access_token);
@@ -1845,6 +1880,29 @@ async fn connect_minecraft(auth: State<'_, AuthState>) -> Result<MinecraftSessio
         .map_err(|_| "Estado de autenticación bloqueado")?
         .clone()
         .ok_or("Primero inicia sesión con Microsoft")?;
+    let refresh_token = auth
+        .refresh_token
+        .lock()
+        .map_err(|_| "Estado de autenticación bloqueado")?
+        .take();
+    let (session, expires_in) = minecraft_session_from_microsoft(&microsoft_token).await?;
+    save_stored_session(&session, expires_in)?;
+    if let Some(refresh_token) = refresh_token {
+        // Sin el refresh token la cuenta sigue guardada, pero habrá que
+        // volver a iniciar sesión cuando expire el token de Minecraft.
+        let _ = save_refresh_token(&session.uuid, &refresh_token);
+    }
+    *auth
+        .minecraft_session
+        .lock()
+        .map_err(|_| "Estado de autenticación bloqueado")? = Some(session.clone());
+    Ok(session)
+}
+
+/// Cadena oficial Microsoft → Xbox Live → XSTS → Minecraft Services.
+async fn minecraft_session_from_microsoft(
+    microsoft_token: &str,
+) -> Result<(MinecraftSession, u64), String> {
     let client = reqwest::Client::new();
 
     let xbox_response = client
@@ -1956,12 +2014,23 @@ async fn connect_minecraft(auth: State<'_, AuthState>) -> Result<MinecraftSessio
         uuid: profile.id,
         _access_token: minecraft_token.access_token,
     };
-    save_stored_session(&session, minecraft_token.expires_in)?;
-    *auth
+    Ok((session, minecraft_token.expires_in))
+}
+
+#[tauri::command]
+fn read_game_log(
+    instance_id: String,
+    log_id: String,
+    auth: State<'_, AuthState>,
+) -> Result<logs::LogContent, String> {
+    let secrets: Vec<String> = auth
         .minecraft_session
         .lock()
-        .map_err(|_| "Estado de autenticación bloqueado")? = Some(session.clone());
-    Ok(session)
+        .map_err(|_| "Estado de autenticación bloqueado")?
+        .iter()
+        .map(|session| session._access_token.clone())
+        .collect();
+    logs::read_game_log(&instance_id, &log_id, &secrets)
 }
 
 #[tauri::command]
@@ -1993,9 +2062,6 @@ pub fn run() {
             list_instances,
             save_instance,
             collect_diagnostics,
-            install_aureus_mod,
-            prepare_minecraft,
-            launch_minecraft,
             launch_selected_minecraft,
             cancel_launch,
             kill_minecraft,
@@ -2004,29 +2070,91 @@ pub fn run() {
             complete_microsoft_login,
             connect_minecraft,
             current_minecraft_session,
+            logs::list_game_logs,
+            read_game_log,
+            servers::list_servers,
+            servers::save_server,
+            servers::remove_server,
+            servers::ping_server,
+            discord::discord_status,
+            discord::save_discord_settings,
+            benchmarks::list_benchmarks,
+            benchmarks::record_benchmark,
+            benchmarks::compare_benchmarks,
+            benchmarks::delete_benchmark,
+            modes::list_game_modes,
+            modes::save_game_mode,
+            modes::apply_game_mode,
             professional::managed_instances,
             professional::upsert_managed_instance,
             professional::duplicate_managed_instance,
             professional::delete_managed_instance,
             professional::list_instance_content,
+            professional::verify_instance_integrity,
             professional::toggle_instance_content,
             professional::create_instance_backup,
+            professional::list_instance_backups,
             professional::restore_instance_backup,
             professional::export_instance,
             professional::import_instance,
+            professional::export_profile,
+            professional::import_profile,
             professional::recommend_hardware_profile,
+            professional::java_presets,
+            professional::apply_java_preset,
+            professional::save_java_settings,
+            professional::system_telemetry,
+            professional::clean_safe_caches,
+            professional::apply_profile_content_policy,
+            professional::analyze_mod_impact,
             professional::sync_client_config,
             professional::analyze_latest_crash,
             professional::search_modrinth,
             professional::install_modrinth,
             professional::enable_safe_mode,
             professional::read_benchmark,
+            version_manager::download_metrics,
             list_minecraft_accounts,
             switch_minecraft_account,
+            ensure_active_session,
+            remove_minecraft_account,
             logout_minecraft_account,
             check_launcher_update,
-            select_managed_instance
+            select_managed_instance,
+            network::network_overview,
+            sync_network_server
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar Aureus Launcher");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sessions_are_renewed_five_minutes_before_expiry() {
+        let stored = StoredSession {
+            username: "Steve".into(),
+            uuid: "uuid".into(),
+            access_token: "token".into(),
+            expires_at: 10_000,
+        };
+        assert!(session_is_fresh(&stored, 9_000));
+        assert!(!session_is_fresh(&stored, 9_700));
+        assert!(!session_is_fresh(&stored, 10_001));
+    }
+
+    #[test]
+    fn server_join_uses_quick_play_when_the_version_supports_it() {
+        let server = servers::ServerAddress::parse("play.example.org:25570").unwrap();
+        assert_eq!(
+            server_join_arguments(r#"{"arguments":{"game":["--quickPlayMultiplayer"]}}"#, &server),
+            vec!["--quickPlayMultiplayer", "play.example.org:25570"]
+        );
+        assert_eq!(
+            server_join_arguments(r#"{"minecraftArguments":"--username x"}"#, &server),
+            vec!["--server", "play.example.org", "--port", "25570"]
+        );
+    }
 }

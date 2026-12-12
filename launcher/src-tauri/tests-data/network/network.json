@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "sequence": 1765480000,
+  "generatedAt": "2025-12-11T19:06:40.000Z",
+  "name": "Red de prueba",
+  "branding": {
+    "accent": "#f5b942",
+    "logo": {
+      "url": "https://github.com/jjfrancoms/aureus-client/releases/download/network/network--31c4b58079d2--branding__logo.png",
+      "size": 19,
+      "sha512": "31c4b58079d2f27705b5a56782147e445d3ba8e2ee3549ab8ca967d7fae8adb55a9b8bff8712f0e0ed7f3ddb7044e9e3eaed6840845462e0bb7eec84dd64ee90"
+    },
+    "background": null
+  },
+  "news": [
+    {
+      "title": "Hola",
+      "body": "Noticia de prueba",
+      "date": "2026-12-11"
+    }
+  ],
+  "servers": [
+    {
+      "id": "lobby",
+      "name": "Lobby",
+      "description": "Servidor de prueba",
+      "address": "lobby.example.net:25570",
+      "minecraft": "1.21.11",
+      "manifest": {
+        "url": "https://github.com/jjfrancoms/aureus-client/releases/download/network/server-lobby-ca15ddb0cb56.json",
+        "size": 1771,
+        "sha512": "ca15ddb0cb565ad173ec931dd8c6866a3d25985635ec25cad84dafb282ef6d9164c8b8fe99eb0943b6b03f6b14624fb418fba2907b3e26b1b775804e01613700"
+      },
+      "branding": {
+        "accent": "#3fb68b",
+        "logo": null,
+        "background": null
+      },
+      "news": [],
+      "fileCount": 4
+    }
+  ]
+}

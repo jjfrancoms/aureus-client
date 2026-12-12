@@ -1,0 +1,1 @@
+Archivos que se copian solo la primera vez; el jugador puede cambiarlos.
