@@ -1,0 +1,628 @@
+// Panel de owner: edita la carpeta network/ del repositorio y la publica con
+// un solo commit. La Action "Publish server network" firma y publica; aquí
+// nunca se maneja la clave privada.
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+type OwnerStatus = { connected: boolean; login: string | null; repository: string | null; error: string | null };
+type OwnerFile = { path: string; size: number };
+type OwnerRun = { status: string; conclusion: string | null; createdAt: string | null; url: string | null; headSha: string | null };
+type OwnerServerData = { id: string; config: ServerConfig; files: OwnerFile[] };
+type OwnerNetwork = { branch: string; baseSha: string; network: NetworkConfig; servers: OwnerServerData[]; brandingFiles: OwnerFile[]; lastRun: OwnerRun | null };
+type News = { title: string; body: string; date: string };
+type Branding = { accent?: string | null; logo?: string | null; background?: string | null };
+type ModEntry = { project: string; version: string };
+type NetworkConfig = { name: string; branding?: Branding; news?: News[]; [key: string]: unknown };
+type ServerConfig = {
+  name: string; description?: string; address: string; minecraft: string;
+  loader: { type: string; version: string };
+  memory?: { recommendedMb: number; minimumMb: number };
+  includeAureusMod?: boolean; exclusiveMods?: boolean;
+  modrinth?: ModEntry[]; branding?: Branding; news?: News[];
+  [key: string]: unknown;
+};
+type ModVersion = { id: string; versionNumber: string; versionType: string; datePublished: string };
+type ModrinthHit = { project_id: string; slug: string; title: string; description: string; downloads: number };
+type Upload = { path: string; contentBase64: string; size: number };
+type Hooks = { notice: (message: string, tone?: "neutral" | "success" | "error") => void; toast: (message: string, tone?: "success" | "error") => void; openView: (view: "owner" | "settings") => void };
+
+const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const GITHUB_TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new";
+const SERVER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+// Clave temporal de un servidor nuevo sin guardar: no es un identificador válido, nunca se publica.
+const NEW_KEY = "_nuevo";
+const isBranding = (path: string) => path.startsWith("branding/") || /^servers\/[^/]+\/branding\//.test(path);
+const MANAGED_TARGETS: [string, string][] = [
+  ["files/mods", "Siempre igual · mods"],
+  ["files/config", "Siempre igual · config"],
+  ["files/resourcepacks", "Siempre igual · resourcepacks"],
+  ["files/shaderpacks", "Siempre igual · shaderpacks"],
+  ["defaults/config", "Solo la primera vez · config"],
+  ["defaults/resourcepacks", "Solo la primera vez · resourcepacks"],
+  ["defaults/shaderpacks", "Solo la primera vez · shaderpacks"],
+];
+
+let hooks: Hooks;
+let status: OwnerStatus = { connected: false, login: null, repository: null, error: null };
+let original: OwnerNetwork | null = null;
+let network: NetworkConfig | null = null;
+let servers = new Map<string, OwnerServerData & { isNew?: boolean }>();
+let deleted = new Set<string>();
+let uploads = new Map<string, Upload>();
+let removed = new Set<string>();
+let editing: { id: string; snapshot: string; isNew: boolean; uploads: Map<string, Upload>; removed: Set<string> } | null = null;
+let loading = false;
+
+// Pequeño ayudante para crear nodos sin innerHTML: todo texto entra como texto.
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...children: (Node | string | null | false | undefined)[]) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "class") node.className = String(value);
+    else if (key === "text") node.textContent = String(value);
+    else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2), value as EventListener);
+    else if (key in node) (node as unknown as Record<string, unknown>)[key] = value;
+    else node.setAttribute(key, String(value));
+  }
+  for (const child of children) if (child) node.append(child);
+  return node;
+}
+const kicker = (text: string) => h("span", { class: "panel-kicker", text });
+const titleBlock = (k: string, title: string) => h("div", {}, kicker(k), h("h3", { text: title }));
+const button = (label: string, kind: "primary" | "secondary" | "danger", onclick: () => void, extra: Record<string, unknown> = {}) =>
+  h("button", { class: kind === "danger" ? "secondary danger-action" : kind, text: label, type: "button", onclick, ...extra });
+const field = (label: string, input: HTMLElement, hint?: string) => h("div", { class: "library-select" }, h("label", { text: label }), input, hint ? h("small", { text: hint }) : null);
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const sizeLabel = (bytes: number) => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+function input(value: string, oninput: (value: string) => void, props: Record<string, unknown> = {}) {
+  const node = h("input", { value, ...props }) as HTMLInputElement;
+  node.addEventListener("input", () => oninput(node.value));
+  return node;
+}
+
+function checkbox(checked: boolean, onchange: (value: boolean) => void) {
+  const node = h("input", { type: "checkbox", checked }) as HTMLInputElement;
+  node.addEventListener("change", () => onchange(node.checked));
+  return node;
+}
+
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function safeFileName(name: string) {
+  return name.replace(/[\\/]/g, "_").replace(/^\.+/, "").trim().slice(0, 120);
+}
+
+function filePicker(accept: string, multiple: boolean, onfiles: (files: File[]) => void, label: string, kind: "primary" | "secondary" = "secondary") {
+  const picker = h("input", { type: "file", accept, multiple, hidden: true }) as HTMLInputElement;
+  picker.addEventListener("change", () => { onfiles([...(picker.files ?? [])]); picker.value = ""; });
+  return h("span", {}, picker, button(label, kind, () => picker.click()));
+}
+
+function openGitHub(url: string | null | undefined) {
+  if (url && url.startsWith("https://github.com/")) void openUrl(url);
+}
+
+// ── Estado de conexión ─────────────────────────────────────────────────────
+function applyStatus() {
+  const nav = el<HTMLButtonElement>("#owner-nav");
+  nav.hidden = !status.connected;
+  const card = el("#owner-connect-card");
+  card.classList.toggle("advanced-only", !status.connected);
+  el("#owner-connect-title").textContent = status.connected ? `Conectado como ${status.login}` : "Administra tu red desde aquí";
+  el("#owner-connect-copy").textContent = status.connected
+    ? `Puedes editar ${status.repository} y publicar cambios para tus jugadores.`
+    : status.error ?? "Conecta tu cuenta de GitHub para editar tus servidores y publicarlos. Tus jugadores no ven esta sección.";
+  el("#owner-connect").textContent = status.connected ? "Abrir panel" : "Conectar GitHub";
+}
+
+async function refreshStatus() {
+  try { status = await invoke<OwnerStatus>("owner_status"); } catch (error) { status = { connected: false, login: null, repository: null, error: String(error) }; }
+  applyStatus();
+}
+
+function openTokenDialog() {
+  const dialog = el<HTMLDialogElement>("#owner-token-dialog");
+  el<HTMLInputElement>("#owner-token").value = "";
+  el("#owner-token-error").textContent = "";
+  el("#owner-token-repo").textContent = status.repository ?? "el repositorio de tu red";
+  dialog.showModal();
+}
+
+async function connect() {
+  const tokenInput = el<HTMLInputElement>("#owner-token");
+  const submit = el<HTMLButtonElement>("#owner-token-submit");
+  submit.disabled = true;
+  el("#owner-token-error").textContent = "Comprobando el acceso…";
+  try {
+    status = await invoke<OwnerStatus>("owner_connect", { token: tokenInput.value });
+    tokenInput.value = "";
+    el<HTMLDialogElement>("#owner-token-dialog").close();
+    applyStatus();
+    hooks.toast(`Conectado como ${status.login}.`);
+    hooks.openView("owner");
+  } catch (error) {
+    el("#owner-token-error").textContent = String(error);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function disconnect() {
+  try { await invoke("owner_disconnect"); } catch (error) { hooks.notice(String(error), "error"); return; }
+  status = { connected: false, login: null, repository: status.repository, error: null };
+  original = null; network = null; servers.clear(); resetDraft();
+  applyStatus();
+  hooks.openView("settings");
+  hooks.toast("Se borró el acceso de GitHub de este equipo.");
+}
+
+// ── Carga y borrador ───────────────────────────────────────────────────────
+function resetDraft() {
+  deleted = new Set(); uploads = new Map(); removed = new Set(); editing = null;
+}
+
+export async function loadOwnerPanel(force = false) {
+  if (!status.connected) { renderDisconnected(); return; }
+  if (original && !force) { render(); return; }
+  if (loading) return;
+  loading = true;
+  el("#owner-root").replaceChildren(h("p", { class: "muted-copy", text: "Leyendo tu red desde GitHub…" }));
+  try {
+    original = await invoke<OwnerNetwork>("owner_load");
+    network = clone(original.network);
+    network.branding ??= {};
+    network.news ??= [];
+    servers = new Map(original.servers.map(server => [server.id, clone(server)]));
+    resetDraft();
+    render();
+  } catch (error) {
+    el("#owner-root").replaceChildren(h("article", { class: "panel" }, titleBlock("OWNER", "No se pudo leer tu red"), h("p", { class: "muted-copy", text: String(error) }), button("Reintentar", "secondary", () => void loadOwnerPanel(true))));
+  } finally {
+    loading = false;
+  }
+}
+
+function renderDisconnected() {
+  el("#owner-root").replaceChildren(h("article", { class: "panel settings-row" },
+    h("div", {}, kicker("OWNER"), h("h3", { text: "Conecta tu GitHub" }), h("p", { text: "El panel de owner necesita acceso a tu repositorio para editar y publicar tu red." })),
+    button("Conectar GitHub", "primary", openTokenDialog)));
+}
+
+function changes(): string[] {
+  if (!original || !network) return [];
+  const list: string[] = [];
+  const before = original.network;
+  if ((before.name ?? "") !== network.name) list.push(`Red: nombre "${network.name}"`);
+  if (!same(before.branding ?? {}, network.branding ?? {})) list.push("Red: color, logo o fondo");
+  if (!same(before.news ?? [], network.news ?? [])) list.push("Red: noticias actualizadas");
+  for (const [id, server] of servers) {
+    const prev = original.servers.find(item => item.id === id);
+    if (!prev) { list.push(`${server.config.name || id}: servidor nuevo`); continue; }
+    const a = prev.config.modrinth ?? [];
+    const b = server.config.modrinth ?? [];
+    const mods: string[] = [];
+    for (const mod of b) {
+      const old = a.find(item => item.project === mod.project);
+      if (!old) mods.push(`+ ${mod.project}`);
+      else if (old.version !== mod.version) mods.push(`${mod.project} ${old.version === "latest" ? "última" : old.version} → ${mod.version === "latest" ? "última" : mod.version}`);
+    }
+    for (const mod of a) if (!b.some(item => item.project === mod.project)) mods.push(`− ${mod.project}`);
+    const restA = { ...prev.config, modrinth: undefined };
+    const restB = { ...server.config, modrinth: undefined };
+    const parts = [...mods];
+    if (!same(restA, restB)) parts.push("datos actualizados");
+    if (parts.length) list.push(`${server.config.name || id}: ${parts.join(" · ")}`);
+  }
+  for (const id of deleted) list.push(`${original.servers.find(item => item.id === id)?.config.name ?? id}: servidor eliminado`);
+  const added = [...uploads.values()].filter(upload => !isBranding(upload.path));
+  if (added.length) list.push(`${added.length} archivo(s) propio(s) subido(s)`);
+  if (removed.size) list.push(`${removed.size} archivo(s) propio(s) quitado(s)`);
+  return list;
+}
+
+// ── Vista principal ────────────────────────────────────────────────────────
+function render() {
+  if (editing) { renderEditor(); return; }
+  if (!original || !network) return;
+  const pending = changes();
+  const root = el("#owner-root");
+  const heading = h("div", { class: "library-heading" },
+    h("div", {}, kicker("OWNER"), h("h2", { text: "Tu red" }), h("p", { text: "Lo que cambies aquí llega a tus jugadores cuando publiques." })),
+    h("div", { class: "actions owner-actions" },
+      pending.length ? h("span", { class: "state-pill owner-pending", text: `${pending.length} cambio${pending.length === 1 ? "" : "s"} sin publicar` }) : null,
+      button("Publicar cambios", "primary", openPublishDialog, { disabled: !pending.length })));
+
+  const net = network;
+  net.branding ??= {};
+  const brandingInfo = (key: "logo" | "background") => net.branding?.[key] ? String(net.branding[key]).split("/").pop()! : "Sin imagen";
+  const imagePicker = (key: "logo" | "background") => filePicker("image/png,image/jpeg,image/webp", false, async files => {
+    const file = files[0]; if (!file) return;
+    if (file.size > 2 * 1024 * 1024) return hooks.notice("La imagen supera 2 MB.", "error");
+    const name = safeFileName(file.name);
+    uploads.set(`branding/${name}`, { path: `branding/${name}`, contentBase64: await readBase64(file), size: file.size });
+    net.branding![key] = `branding/${name}`;
+    render();
+  }, net.branding?.[key] ? "Cambiar" : "Subir");
+  const color = h("input", { type: "color", value: net.branding.accent ?? "#f5b942", class: "owner-color" }) as HTMLInputElement;
+  color.addEventListener("input", () => { net.branding!.accent = color.value; render(); });
+  const red = h("article", { class: "panel owner-section" }, titleBlock("RED", "Nombre y apariencia"),
+    h("div", { class: "owner-grid" },
+      field("Nombre de la red", input(net.name ?? "", value => { net.name = value; refreshPending(); }, { maxLength: 48 })),
+      field("Color", h("div", { class: "owner-inline" }, color, h("span", { text: net.branding.accent ?? "Sin color" })))),
+    h("div", { class: "owner-grid" },
+      field("Logo", h("div", { class: "owner-inline" }, h("span", { class: "owner-file-name", text: brandingInfo("logo") }), imagePicker("logo")), "PNG, JPG o WebP, hasta 2 MB"),
+      field("Fondo de Inicio", h("div", { class: "owner-inline" }, h("span", { class: "owner-file-name", text: brandingInfo("background") }), imagePicker("background")), "Se usa si el jugador no puso su propia portada")));
+
+  const serverList = h("div", { class: "content-list owner-list" });
+  for (const [id, server] of servers) {
+    const prev = original.servers.find(item => item.id === id);
+    const dirty = !prev || !same(prev.config, server.config) || [...uploads.keys(), ...removed].some(path => path.startsWith(`servers/${id}/`));
+    serverList.append(h("div", { class: "content-entry" },
+      h("div", {}, h("strong", { text: server.config.name || id }),
+        h("small", { class: dirty ? "owner-dirty" : "", text: `${server.config.address || "sin dirección"} · Minecraft ${server.config.minecraft} · ${(server.config.modrinth ?? []).length} mods · ${dirty ? "cambios sin publicar" : "publicado"}` })),
+      h("div", { class: "account-actions" }, button("Editar", "secondary", () => openEditor(id)))));
+  }
+  if (!servers.size) serverList.append(h("p", { class: "muted-copy", text: "Todavía no tienes servidores. Añade el primero para que tus jugadores lo vean." }));
+  const serversCard = h("article", { class: "panel owner-section" },
+    h("div", { class: "panel-title" }, titleBlock("SERVIDORES", "Tus servidores"), button("Añadir servidor", "secondary", newServer)), serverList);
+
+  const newsCard = h("article", { class: "panel owner-section" },
+    h("div", { class: "panel-title" }, titleBlock("NOTICIAS", "Noticias de la red"), button("Añadir noticia", "secondary", () => { net.news = [{ title: "Nueva noticia", body: "", date: new Date().toISOString().slice(0, 10) }, ...(net.news ?? [])].slice(0, 20); render(); })),
+    newsEditor(net.news ??= [], render));
+
+  const run = original.lastRun;
+  const runLabel = !run ? "Sin publicaciones todavía" : run.status !== "completed" ? "En curso" : run.conclusion === "success" ? "Correcta" : "Falló";
+  const lastCard = h("article", { class: "panel settings-row" },
+    h("div", {}, kicker("ÚLTIMA PUBLICACIÓN"), h("h3", { text: run?.createdAt ? new Date(run.createdAt).toLocaleString() : "Todavía no publicaste" }),
+      h("p", { text: run ? `Estado: ${runLabel}` : "Cuando publiques, aquí verás si la Action terminó bien." })),
+    h("div", { class: "actions" }, run ? h("span", { class: `state-pill${run.conclusion === "success" ? " good" : ""}`, text: runLabel }) : null, run?.url ? button("Ver en GitHub", "secondary", () => openGitHub(run.url)) : null));
+
+  const account = h("article", { class: "panel settings-row" },
+    h("div", {}, kicker("CUENTA DE GITHUB"), h("h3", { text: status.login ?? "" }), h("p", { text: `Acceso guardado en el llavero del sistema. Solo se usa para ${status.repository}.` })),
+    button("Desconectar", "secondary", () => void disconnect()));
+
+  root.replaceChildren(heading, red, serversCard, newsCard, lastCard, account);
+}
+
+function refreshPending() {
+  const pending = changes().length;
+  const pill = document.querySelector<HTMLElement>(".owner-pending");
+  const publish = document.querySelector<HTMLButtonElement>(".owner-actions .primary");
+  if (publish) publish.disabled = !pending;
+  if (pill) pill.textContent = `${pending} cambio${pending === 1 ? "" : "s"} sin publicar`;
+  else if (pending && !editing) render();
+}
+
+function newsEditor(news: News[], rerender: () => void) {
+  const list = h("div", { class: "content-list owner-list" });
+  news.forEach((item, index) => {
+    list.append(h("div", { class: "owner-news" },
+      h("div", { class: "owner-grid" },
+        field("Título", input(item.title, value => { item.title = value; refreshPending(); }, { maxLength: 120 })),
+        field("Fecha", input(item.date, value => { item.date = value; refreshPending(); }, { maxLength: 32, placeholder: "2026-12-13" }))),
+      field("Texto", (() => { const area = h("textarea", { rows: 3, maxLength: 2000, value: item.body }) as HTMLTextAreaElement; area.addEventListener("input", () => { item.body = area.value; refreshPending(); }); return area; })()),
+      h("div", { class: "account-actions" }, button("Quitar", "danger", () => { news.splice(index, 1); rerender(); }))));
+  });
+  if (!news.length) list.append(h("p", { class: "muted-copy", text: "Sin noticias." }));
+  return list;
+}
+
+// ── Editor de servidor ─────────────────────────────────────────────────────
+function newServer() {
+  const template: ServerConfig = {
+    name: "", description: "", address: "", minecraft: "1.21.11",
+    loader: { type: "fabric", version: [...servers.values()][0]?.config.loader?.version ?? "0.19.3" },
+    memory: { recommendedMb: 6144, minimumMb: 4096 },
+    includeAureusMod: true, exclusiveMods: true,
+    modrinth: [{ project: "fabric-api", version: "latest" }],
+    branding: { accent: null, logo: null, background: null }, news: [],
+  };
+  editing = { id: NEW_KEY, snapshot: JSON.stringify(template), isNew: true, uploads: new Map(uploads), removed: new Set(removed) };
+  servers.set(NEW_KEY, { id: NEW_KEY, config: template, files: [], isNew: true });
+  render();
+}
+
+function openEditor(id: string) {
+  const server = servers.get(id);
+  if (!server) return;
+  editing = { id, snapshot: JSON.stringify(server.config), isNew: Boolean(server.isNew), uploads: new Map(uploads), removed: new Set(removed) };
+  render();
+}
+
+function closeEditor() {
+  if (!editing) return;
+  // Cancelar deshace todo lo hecho en el editor, archivos incluidos.
+  uploads = editing.uploads;
+  removed = editing.removed;
+  if (editing.id === NEW_KEY) servers.delete(NEW_KEY);
+  else servers.get(editing.id)!.config = JSON.parse(editing.snapshot);
+  editing = null;
+  render();
+}
+
+function validateServer(id: string, config: ServerConfig): string | null {
+  if (!SERVER_ID.test(id)) return "El identificador usa minúsculas, números y guiones, sin espacios.";
+  if (!config.name.trim()) return "Pon un nombre al servidor.";
+  if (!config.address.trim() || /\s/.test(config.address)) return "Pon la dirección del servidor, por ejemplo play.miservidor.net.";
+  if (!/^\d+\.\d+(\.\d+)?$/.test(config.minecraft.trim())) return "La versión de Minecraft no es válida.";
+  if (!/^\d+\.\d+\.\d+/.test(config.loader.version.trim())) return "La versión de Fabric Loader no es válida.";
+  const memory = config.memory;
+  if (memory && (memory.minimumMb > memory.recommendedMb)) return "La RAM mínima no puede ser mayor que la recomendada.";
+  return null;
+}
+
+function saveEditor(idInput: HTMLInputElement | null) {
+  if (!editing) return;
+  const server = servers.get(editing.id)!;
+  let id = editing.id;
+  if (editing.id === NEW_KEY && idInput) {
+    id = idInput.value.trim();
+    if (servers.has(id) || deleted.has(id)) return hooks.notice("Ya existe un servidor con ese identificador.", "error");
+  }
+  const problem = validateServer(id, server.config);
+  if (problem) return hooks.notice(problem, "error");
+  if (id !== editing.id) {
+    servers.delete(editing.id);
+    server.id = id;
+    for (const [path, upload] of [...uploads]) {
+      if (path.startsWith(`servers/${editing.id}/`)) {
+        uploads.delete(path);
+        const moved = path.replace(`servers/${editing.id}/`, `servers/${id}/`);
+        uploads.set(moved, { ...upload, path: moved });
+      }
+    }
+    servers.set(id, server);
+  }
+  editing = null;
+  hooks.notice(`${server.config.name} queda guardado aquí. Publica para que llegue a tus jugadores.`, "success");
+  render();
+}
+
+function renderEditor() {
+  if (!editing) return;
+  const server = servers.get(editing.id)!;
+  const config = server.config;
+  config.branding ??= {};
+  config.memory ??= { recommendedMb: 6144, minimumMb: 4096 };
+  config.modrinth ??= [];
+  config.news ??= [];
+  const id = editing.id;
+  const unsaved = id === NEW_KEY;
+  const root = el("#owner-root");
+  const idInput = unsaved ? input("", () => undefined, { maxLength: 40, placeholder: "survival" }) as HTMLInputElement : null;
+  const back = h("button", { class: "owner-back", type: "button", text: "← Tu red", onclick: () => closeEditor() });
+  const heading = h("div", { class: "library-heading" },
+    h("div", {}, kicker("SERVIDOR"), h("h2", { text: config.name || "Servidor nuevo" }), h("p", { text: config.address || "Completa los datos y guarda" })),
+    h("div", { class: "actions owner-actions" }, button("Cancelar", "secondary", () => closeEditor()), button("Guardar", "primary", () => saveEditor(idInput))));
+
+  const general = h("article", { class: "panel owner-section" }, titleBlock("GENERAL", "Datos del servidor"),
+    h("div", { class: "owner-grid" },
+      field("Nombre", input(config.name, value => { config.name = value; }, { maxLength: 48 })),
+      field("Identificador", idInput ?? h("input", { value: id, disabled: true }), unsaved ? "Minúsculas, números y guiones. No se puede cambiar después de publicar" : "No se puede cambiar después de publicar")),
+    h("div", { class: "owner-grid" },
+      field("Dirección", input(config.address, value => { config.address = value.trim(); }, { maxLength: 260, placeholder: "play.miservidor.net" })),
+      field("Versión de Minecraft", input(config.minecraft, value => { config.minecraft = value.trim(); }, { maxLength: 32 }))),
+    h("div", { class: "owner-grid" },
+      field("Fabric Loader", input(config.loader.version, value => { config.loader.version = value.trim(); }, { maxLength: 32 })),
+      field("Descripción", input(config.description ?? "", value => { config.description = value; }, { maxLength: 240 }))));
+
+  const gb = (mb: number) => String(Math.round(mb / 1024));
+  const memory = h("article", { class: "panel owner-section" }, titleBlock("MEMORIA", "RAM para tu modpack"),
+    h("div", { class: "owner-grid" },
+      field("Recomendada (GB)", input(gb(config.memory.recommendedMb), value => { config.memory!.recommendedMb = Math.min(32, Math.max(1, Number(value) || 1)) * 1024; }, { type: "number", min: 1, max: 32 })),
+      field("Mínima (GB)", input(gb(config.memory.minimumMb), value => { config.memory!.minimumMb = Math.min(32, Math.max(1, Number(value) || 1)) * 1024; }, { type: "number", min: 1, max: 32 }))),
+    h("p", { class: "muted-copy", text: "Aureus nunca usa más de la mitad de la RAM del equipo del jugador, y le avisa si no alcanza el mínimo." }));
+
+  const modList = h("div", { class: "content-list owner-list" });
+  const drawMods = () => {
+    modList.replaceChildren(...(config.modrinth ?? []).map((mod, index) => {
+      const actions = h("div", { class: "account-actions" });
+      const pin = button(mod.version === "latest" ? "Fijar versión" : "Cambiar versión", "secondary", async () => {
+        pin.disabled = true;
+        try {
+          const versions = await invoke<ModVersion[]>("owner_mod_versions", { project: mod.project, minecraft: config.minecraft });
+          const select = h("select", {}, h("option", { value: "latest", text: "Última versión" }), ...versions.map(v => h("option", { value: v.versionNumber, text: `${v.versionNumber}${v.versionType === "release" ? "" : ` (${v.versionType})`}` }))) as HTMLSelectElement;
+          select.value = mod.version;
+          select.addEventListener("change", () => { mod.version = select.value; drawMods(); });
+          actions.replaceChildren(select, remove);
+        } catch (error) { hooks.notice(String(error), "error"); pin.disabled = false; }
+      });
+      const remove = button("Quitar", "danger", () => { config.modrinth!.splice(index, 1); drawMods(); });
+      actions.append(pin, remove);
+      return h("div", { class: "content-entry" }, h("div", {}, h("strong", { text: mod.project }), h("small", { text: mod.version === "latest" ? "Última versión" : `${mod.version} · versión fijada` })), actions);
+    }));
+    if (!config.modrinth?.length) modList.append(h("p", { class: "muted-copy", text: "Sin mods de Modrinth." }));
+  };
+  drawMods();
+  const results = h("div", { class: "content-list owner-list", hidden: true });
+  const search = h("input", { type: "search", placeholder: "Buscar mods compatibles en Modrinth" }) as HTMLInputElement;
+  const doSearch = async () => {
+    if (!search.value.trim()) return;
+    results.hidden = false;
+    results.replaceChildren(h("p", { class: "muted-copy", text: "Buscando…" }));
+    try {
+      const hits = await invoke<ModrinthHit[]>("search_modrinth", { query: search.value.trim(), version: config.minecraft });
+      results.replaceChildren(...hits.slice(0, 8).map(hit => h("div", { class: "content-entry" },
+        h("div", {}, h("strong", { text: hit.title }), h("small", { text: hit.description.slice(0, 90) })),
+        h("div", { class: "account-actions" }, button((config.modrinth ?? []).some(mod => mod.project === hit.slug) ? "Añadido" : "Añadir", "secondary", () => {
+          if (!(config.modrinth ?? []).some(mod => mod.project === hit.slug)) config.modrinth!.push({ project: hit.slug, version: "latest" });
+          drawMods(); results.hidden = true; search.value = "";
+        })))));
+      if (!hits.length) results.replaceChildren(h("p", { class: "muted-copy", text: `Sin resultados para Fabric ${config.minecraft}.` }));
+    } catch (error) { results.replaceChildren(h("p", { class: "muted-copy", text: String(error) })); }
+  };
+  search.addEventListener("keydown", event => { if (event.key === "Enter") void doSearch(); });
+  const mods = h("article", { class: "panel owner-section" }, titleBlock("MODS DE MODRINTH", `${(config.modrinth ?? []).length} mods`),
+    h("div", { class: "content-search" }, search, button("Buscar", "secondary", () => void doSearch())), results, modList,
+    h("div", { class: "essential-settings owner-toggles" },
+      h("label", {}, h("span", {}, h("strong", { text: "Incluir el mod de Aureus" }), h("small", { text: "HUD y optimización para 1.21.11" })), checkbox(config.includeAureusMod !== false, value => { config.includeAureusMod = value; })),
+      h("label", {}, h("span", {}, h("strong", { text: "Solo mis mods" }), h("small", { text: "Los .jar que el jugador añada se apartan a mods-desactivados; nunca se borran" })), checkbox(config.exclusiveMods !== false, value => { config.exclusiveMods = value; }))));
+
+  const files = h("article", { class: "panel owner-section" }, titleBlock("ARCHIVOS PROPIOS", "Configs, resourcepacks y shaders"));
+  const target = h("select", {}, ...MANAGED_TARGETS.map(([value, label]) => h("option", { value, text: label }))) as HTMLSelectElement;
+  const fileRows = h("div", { class: "content-list owner-list" });
+  const drawFiles = () => {
+    const current = server.files.filter(file => !file.path.startsWith("branding/") && !removed.has(`servers/${id}/${file.path}`)).map(file => ({ path: file.path, size: file.size, pending: false }));
+    const pending = [...uploads.values()].filter(upload => upload.path.startsWith(`servers/${id}/`) && !upload.path.startsWith(`servers/${id}/branding/`)).map(upload => ({ path: upload.path.slice(`servers/${id}/`.length), size: upload.size, pending: true }));
+    const rows = [...current.filter(file => !pending.some(p => p.path === file.path)), ...pending];
+    fileRows.replaceChildren(...rows.map(file => h("div", { class: "content-entry" },
+      h("div", {}, h("strong", { text: file.path.split("/").pop() ?? file.path }), h("small", { class: file.pending ? "owner-dirty" : "", text: `${file.path.startsWith("defaults/") ? "Solo la primera vez" : "Siempre igual"} · ${file.path.split("/").slice(0, -1).join("/")} · ${sizeLabel(file.size)}${file.pending ? " · sin publicar" : ""}` })),
+      h("div", { class: "account-actions" }, button("Quitar", "danger", () => {
+        const full = `servers/${id}/${file.path}`;
+        if (file.pending) uploads.delete(full); else removed.add(full);
+        drawFiles();
+      })))));
+    if (!rows.length) fileRows.append(h("p", { class: "muted-copy", text: "Sin archivos propios." }));
+  };
+  drawFiles();
+  files.append(h("div", { class: "content-search" }, target, filePicker("", true, async picked => {
+    for (const file of picked) {
+      if (file.size > 50 * 1024 * 1024) { hooks.notice(`${file.name} supera 50 MB.`, "error"); continue; }
+      const path = `servers/${id}/${target.value}/${safeFileName(file.name)}`;
+      uploads.set(path, { path, contentBase64: await readBase64(file), size: file.size });
+    }
+    drawFiles();
+  }, "Subir archivos", "primary")), fileRows,
+  h("p", { class: "muted-copy", text: "Se publican en tu repositorio público: sube solo mods o archivos que puedas compartir. Los demás mods añádelos desde Modrinth." }));
+
+  const color = h("input", { type: "color", value: config.branding.accent ?? "#3fb68b", class: "owner-color" }) as HTMLInputElement;
+  color.addEventListener("input", () => { config.branding!.accent = color.value; });
+  const imageField = (key: "logo" | "background", label: string) => {
+    const name = h("span", { class: "owner-file-name", text: config.branding?.[key] ? String(config.branding[key]).split("/").pop()! : "Sin imagen" });
+    return field(label, h("div", { class: "owner-inline" }, name, filePicker("image/png,image/jpeg,image/webp", false, async picked => {
+      const file = picked[0]; if (!file) return;
+      if (file.size > 2 * 1024 * 1024) return hooks.notice("La imagen supera 2 MB.", "error");
+      const fileName = safeFileName(file.name);
+      const path = `servers/${id}/branding/${fileName}`;
+      uploads.set(path, { path, contentBase64: await readBase64(file), size: file.size });
+      config.branding![key] = `branding/${fileName}`;
+      name.textContent = fileName;
+    }, "Elegir")));
+  };
+  const look = h("article", { class: "panel owner-section" }, titleBlock("APARIENCIA", "Color, logo y fondo del servidor"),
+    h("div", { class: "owner-grid owner-grid-3" }, field("Color", h("div", { class: "owner-inline" }, color)), imageField("logo", "Logo"), imageField("background", "Fondo")));
+
+  const newsCard = h("article", { class: "panel owner-section" },
+    h("div", { class: "panel-title" }, titleBlock("NOTICIAS", "Noticias del servidor"), button("Añadir noticia", "secondary", () => { config.news = [{ title: "Nueva noticia", body: "", date: new Date().toISOString().slice(0, 10) }, ...(config.news ?? [])].slice(0, 20); renderEditor(); })),
+    newsEditor(config.news, renderEditor));
+
+  const danger = h("article", { class: "panel settings-row" },
+    h("div", {}, kicker("ZONA DE PELIGRO"), h("h3", { text: "Eliminar servidor" }), h("p", { text: "Sale de la lista de tus jugadores cuando publiques. Sus mundos no se tocan." })),
+    button("Eliminar servidor", "danger", () => {
+      if (!window.confirm(`¿Quitar ${config.name || "este servidor"} de tu red? Se aplica al publicar.`)) return;
+      if (original?.servers.some(item => item.id === id)) deleted.add(id);
+      for (const path of [...uploads.keys()]) if (path.startsWith(`servers/${id}/`)) uploads.delete(path);
+      for (const path of [...removed]) if (path.startsWith(`servers/${id}/`)) removed.delete(path);
+      servers.delete(id);
+      editing = null;
+      render();
+    }));
+
+  root.replaceChildren(back, heading, general, memory, mods, files, look, newsCard, ...(unsaved ? [] : [danger]));
+}
+
+// ── Publicar ───────────────────────────────────────────────────────────────
+function openPublishDialog() {
+  const list = changes();
+  if (!list.length) return;
+  el("#owner-publish-summary").replaceChildren(...list.map(item => h("div", {}, h("b", { text: item }))));
+  el("#owner-publish-body").hidden = false;
+  el("#owner-publish-progress").hidden = true;
+  el<HTMLButtonElement>("#owner-publish-confirm").hidden = false;
+  el<HTMLButtonElement>("#owner-publish-confirm").disabled = false;
+  el<HTMLButtonElement>("#owner-publish-cancel").textContent = "Cancelar";
+  el<HTMLButtonElement>("#owner-publish-github").hidden = true;
+  el<HTMLDialogElement>("#owner-publish-dialog").showModal();
+}
+
+function setStep(index: number, state: "done" | "run" | "todo" | "fail") {
+  const step = document.querySelectorAll<HTMLElement>("#owner-publish-progress li")[index];
+  if (step) step.dataset.state = state;
+}
+
+async function publish() {
+  if (!original || !network) return;
+  const list = changes();
+  const confirm = el<HTMLButtonElement>("#owner-publish-confirm");
+  confirm.disabled = true;
+  el("#owner-publish-body").hidden = true;
+  el("#owner-publish-progress").hidden = false;
+  el("#owner-publish-message").textContent = "Guardando tus cambios en GitHub…";
+  setStep(0, "run"); setStep(1, "todo"); setStep(2, "todo");
+  const referenced = new Set<string>();
+  if (network.branding?.logo) referenced.add(String(network.branding.logo));
+  if (network.branding?.background) referenced.add(String(network.branding.background));
+  for (const [id, server] of servers) for (const key of ["logo", "background"] as const) if (server.config.branding?.[key]) referenced.add(`servers/${id}/${server.config.branding[key]}`);
+  const finalUploads = [...uploads.values()].filter(upload => !isBranding(upload.path) || referenced.has(upload.path));
+  try {
+    const result = await invoke<{ commitSha: string; commitUrl: string | null }>("owner_publish", {
+      request: {
+        baseSha: original.baseSha,
+        network,
+        servers: [...servers.values()].map(server => ({ id: server.id, config: server.config })),
+        deletedServers: [...deleted],
+        uploads: finalUploads.map(upload => ({ path: upload.path, contentBase64: upload.contentBase64 })),
+        removedFiles: [...removed],
+        message: list.slice(0, 3).join("; ").slice(0, 190) || "Cambios desde el panel de owner",
+      },
+    });
+    setStep(0, "done"); setStep(1, "run");
+    el("#owner-publish-message").textContent = "La Action está firmando y subiendo los archivos. Puedes seguir usando el launcher.";
+    confirm.hidden = true;
+    el<HTMLButtonElement>("#owner-publish-cancel").textContent = "Cerrar";
+    original = null;
+    void followRun(result.commitSha);
+  } catch (error) {
+    setStep(0, "fail");
+    el("#owner-publish-message").textContent = String(error);
+    confirm.hidden = true;
+    el<HTMLButtonElement>("#owner-publish-cancel").textContent = "Cerrar";
+  }
+}
+
+async function followRun(sha: string) {
+  const github = el<HTMLButtonElement>("#owner-publish-github");
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    let run: OwnerRun | null = null;
+    try { run = await invoke<OwnerRun | null>("owner_publish_status", { commitSha: sha }); } catch { continue; }
+    if (!run) continue;
+    github.hidden = !run.url;
+    github.onclick = () => openGitHub(run!.url);
+    if (run.status !== "completed") continue;
+    if (run.conclusion === "success") {
+      setStep(1, "done"); setStep(2, "done");
+      el("#owner-publish-message").textContent = "Listo. Tus jugadores reciben los cambios la próxima vez que pulsen Jugar.";
+      hooks.toast("Tu red quedó publicada.");
+    } else {
+      setStep(1, "fail");
+      el("#owner-publish-message").textContent = "La Action falló y no publicó nada: tus jugadores siguen con la versión anterior. Revisa el detalle en GitHub.";
+      hooks.notice("La publicación de tu red falló. Abre el detalle en GitHub desde el panel de owner.", "error");
+    }
+    void loadOwnerPanel(true);
+    return;
+  }
+  el("#owner-publish-message").textContent = "La Action sigue en curso. Revisa su estado en GitHub.";
+  void loadOwnerPanel(true);
+}
+
+export async function setupOwner(options: Hooks) {
+  hooks = options;
+  el("#owner-connect").addEventListener("click", () => status.connected ? hooks.openView("owner") : openTokenDialog());
+  el("#owner-token-open").addEventListener("click", () => void openUrl(GITHUB_TOKEN_PAGE));
+  el("#owner-token-submit").addEventListener("click", () => void connect());
+  el("#owner-token-cancel").addEventListener("click", () => el<HTMLDialogElement>("#owner-token-dialog").close());
+  el("#owner-publish-confirm").addEventListener("click", () => void publish());
+  el("#owner-publish-cancel").addEventListener("click", () => el<HTMLDialogElement>("#owner-publish-dialog").close());
+  await refreshStatus();
+  if (document.querySelector(".view.active")?.getAttribute("data-view-panel") === "owner") void loadOwnerPanel();
+}

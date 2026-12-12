@@ -24,11 +24,12 @@ pub mod java_settings;
 pub mod logs;
 pub mod modes;
 pub mod network;
+pub mod owner;
 pub mod professional;
 pub mod servers;
 pub mod version_manager;
 
-const CLIENT_ID: &str = "4e82ebb8-bdf1-48f8-a1c2-8a62cd1be7a8";
+const CLIENT_ID: &str = "c7d2ee0d-7dda-4de0-8e45-198e287ddc8b";
 const MINECRAFT_VERSION: &str = "1.21.11";
 const MOD_FILE_NAME: &str = "aureus-client-minecraft-1.21.11.jar";
 const MOD_BYTES: &[u8] = include_bytes!("../../../outputs/aureus-client-minecraft-1.21.11.jar");
@@ -2122,6 +2123,13 @@ pub fn run() {
             check_launcher_update,
             select_managed_instance,
             network::network_overview,
+            owner::owner_status,
+            owner::owner_connect,
+            owner::owner_disconnect,
+            owner::owner_load,
+            owner::owner_publish,
+            owner::owner_publish_status,
+            owner::owner_mod_versions,
             sync_network_server
         ])
         .run(tauri::generate_context!())

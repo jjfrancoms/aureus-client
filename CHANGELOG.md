@@ -1,6 +1,13 @@
 # Changelog
 
-## Sin publicar
+## 0.4.1
+
+- Activa la red de servidores: el launcher trae la clave pública con la que verifica la lista firmada de tus servidores.
+- Panel de owner: conecta tu GitHub una vez (el token queda en el llavero del sistema) y edita desde el launcher el nombre, color, logo, fondo y noticias de tu red, y por servidor sus datos, RAM, mods de Modrinth (con versión fijada o la última), archivos propios y apariencia. Publicar crea un solo commit en `network/` y la Action firma y publica; el panel muestra el progreso. La clave privada nunca pasa por el equipo.
+- Nuevo Client ID de Microsoft (`c7d2ee0d-7dda-4de0-8e45-198e287ddc8b`). El anterior pertenecía a un directorio de Azure desactivado y ya no puede iniciar sesión.
+- El modo red solo se activa con una lista verificada que tenga servidores.
+
+## 0.4.0
 
 - Red de servidores del owner: lista firmada con Ed25519, un manifiesto por servidor con SHA-512 y tamaño de cada archivo, y sincronización al pulsar Jugar (descarga lo nuevo, retira lo quitado, aparta los mods ajenos sin borrarlos y entra directo al servidor).
 - Personalización del launcher desde la red: nombre, color, logo, fondo y noticias.
@@ -10,8 +17,6 @@
 - Descargas de la red en paralelo y preparación en segundo plano al abrir el launcher.
 - Modo red: con una red configurada se ocultan las herramientas generales; Ajustes → Herramientas avanzadas las muestra.
 - Orden de acciones: Biblioteca agrupa sus herramientas en Mantenimiento, Gestionar instancia y Problemas, sin el botón repetido de contenido; Perfil recomendado y Modos de juego pasan a Rendimiento; Importar skin pasa a Cuenta; la lista de tu red queda solo en Servidores.
-
-## 0.4.0
 
 - Nueva interfaz monocromática glass para el launcher y los módulos dentro del juego.
 - Editor HUD individual con arrastre, escala y opacidad por elemento.

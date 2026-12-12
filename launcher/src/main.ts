@@ -3,6 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { loadOwnerPanel, setupOwner } from "./owner";
 
 type Status = { clientId: string; minecraftVersion: string; minecraftDirectory: string | null; modInstalled: boolean; javaAvailable: boolean; fabricInstalled: boolean; fabricApiInstalled: boolean };
 type LoginStart = { authorizationUrl: string };
@@ -37,7 +38,7 @@ type NewsItem = { title: string; body: string; date: string };
 type NetworkServer = { id: string; instanceId: string; name: string; description: string; address: string; minecraft: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; fileCount: number; synced: boolean };
 type NetworkOverview = { configured: boolean; fromCache: boolean; error: string | null; name: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; servers: NetworkServer[] };
 type NetworkSyncResult = { instanceId: string; name: string; address: string; minecraft: string; downloaded: number; unchanged: number; removed: number; disabled: string[]; memoryMb: number; memoryWarning: string | null };
-type ViewName = "home" | "instances" | "servers" | "performance" | "account" | "settings";
+type ViewName = "home" | "instances" | "servers" | "performance" | "account" | "settings" | "owner";
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const all = <T extends HTMLElement>(selector: string) => [...document.querySelectorAll<T>(selector)];
@@ -48,6 +49,7 @@ const pageCopy: Record<ViewName, [string, string]> = {
   performance: ["Rendimiento", "Prioriza fluidez, equilibrio o calidad visual."],
   account: ["Cuenta", "Gestiona Microsoft, la licencia y el acceso sin conexión."],
   settings: ["Ajustes", "Configura tu cuenta y las preferencias del launcher."],
+  owner: ["Owner", "Edita tu red y publícala para tus jugadores."],
 };
 let activeInstance: ManagedInstance | null = null;
 let toastTimer: number | undefined;
@@ -260,6 +262,7 @@ function switchView(view: ViewName) {
   localStorage.setItem("aureus.view", view);
   document.body.classList.toggle("home-active", view === "home");
   document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
+  if (view === "owner") void loadOwnerPanel();
 }
 
 function applyStatus(status: Status) {
@@ -436,7 +439,9 @@ function networkCard(server: NetworkServer) {
 }
 
 function applyNetworkMode() {
-  const configured = Boolean(network?.configured);
+  // Solo entra en modo red cuando hay una lista verificada con servidores; si
+  // la red aún no se publicó o no carga, el launcher sigue en modo normal.
+  const configured = Boolean(network?.configured && !network.error && network.servers.length);
   document.body.classList.toggle("has-network", configured);
   document.body.classList.toggle("network-mode", configured && localStorage.getItem("aureus.advancedTools") !== "true");
 }
@@ -1256,6 +1261,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   all(".install-action").forEach(button => button.addEventListener("click", installMod));
   all(".play-action").forEach(button => button.addEventListener("click", () => void playFromHome()));
   el("#account-menu").addEventListener("click", () => switchView("account"));
+  void setupOwner({ notice: showNotice, toast: showToast, openView: view => switchView(view) }).catch(error => console.error("owner", error));
   all<HTMLElement>("[data-open-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.openView as ViewName)));
   const sidebarCollapsed = localStorage.getItem("aureus.sidebarCollapsed") === "true";
   document.body.classList.toggle("sidebar-collapsed", sidebarCollapsed);

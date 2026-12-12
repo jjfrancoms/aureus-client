@@ -53,6 +53,14 @@ network/network.json                     ├─► calcula SHA-512 y tamaño de 
    el fondo, pon las imágenes en `network/branding/` (PNG, JPG o WebP, hasta 2 MB) y
    escribe su ruta, por ejemplo `"logo": "branding/logo.png"`.
 
+## Desde el panel de owner (recomendado)
+
+1. En Ajustes pulsa **Conectar GitHub**. Crea un token "Fine-grained" solo para este repositorio con **Contents: Read and write** y **Actions: Read**, y pégalo. Aureus lo guarda en el llavero del sistema.
+2. Aparece la pestaña **Owner**. Ahí editas la red y cada servidor.
+3. Pulsa **Publicar cambios**: Aureus crea un commit en `network/` y la Action `Publish server network` firma y publica. Si la red cambió en GitHub mientras editabas, el panel te pide recargar en vez de pisar esos cambios.
+
+Los cambios sin publicar viven solo en el panel abierto: si cierras el launcher antes de publicar, se pierden. Los archivos que subas quedan en el repositorio, que es público si tu repositorio lo es.
+
 ## Añadir o cambiar un servidor
 
 1. Copia `network/servers/_ejemplo` y renómbrala sin el guion bajo, por ejemplo
