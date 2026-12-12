@@ -29,7 +29,7 @@ pub mod professional;
 pub mod servers;
 pub mod version_manager;
 
-const CLIENT_ID: &str = "4e82ebb8-bdf1-48f8-a1c2-8a62cd1be7a8";
+const CLIENT_ID: &str = "c7d2ee0d-7dda-4de0-8e45-198e287ddc8b";
 const MINECRAFT_VERSION: &str = "1.21.11";
 const MOD_FILE_NAME: &str = "aureus-client-minecraft-1.21.11.jar";
 const MOD_BYTES: &[u8] = include_bytes!("../../../outputs/aureus-client-minecraft-1.21.11.jar");

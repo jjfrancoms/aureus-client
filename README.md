@@ -23,7 +23,7 @@ Aureus es un mod cliente de código abierto para Minecraft Java 1.21.11 y un lau
 
 ## Estado de autenticación
 
-El Client ID de Aureus está pendiente de revisión para la allowlist de Minecraft Java Game Services. Hasta que Mojang lo apruebe, Minecraft Services rechazará el último paso del inicio de sesión y el launcher no podrá abrir el juego, porque PLAY exige una cuenta verificada.
+Desde la 0.4.1 Aureus usa el Client ID `c7d2ee0d-7dda-4de0-8e45-198e287ddc8b` (app de Azure solo para cuentas personales de Microsoft, redirección `http://localhost`). Ese Client ID está pendiente de revisión para la allowlist de Minecraft Java Game Services. Hasta que Mojang lo apruebe, Minecraft Services rechazará el último paso del inicio de sesión y el launcher no podrá abrir el juego, porque PLAY exige una cuenta verificada.
 
 El inicio de sesión usa el flujo oficial de Microsoft con Authorization Code + PKCE y callback local. No se incluyen secretos en este repositorio y la cuenta conectada necesita una licencia válida de Minecraft Java.
 

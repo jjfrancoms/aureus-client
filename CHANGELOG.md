@@ -4,6 +4,7 @@
 
 - Activa la red de servidores: el launcher trae la clave pública con la que verifica la lista firmada de tus servidores.
 - Panel de owner: conecta tu GitHub una vez (el token queda en el llavero del sistema) y edita desde el launcher el nombre, color, logo, fondo y noticias de tu red, y por servidor sus datos, RAM, mods de Modrinth (con versión fijada o la última), archivos propios y apariencia. Publicar crea un solo commit en `network/` y la Action firma y publica; el panel muestra el progreso. La clave privada nunca pasa por el equipo.
+- Nuevo Client ID de Microsoft (`c7d2ee0d-7dda-4de0-8e45-198e287ddc8b`). El anterior pertenecía a un directorio de Azure desactivado y ya no puede iniciar sesión.
 - El modo red solo se activa con una lista verificada que tenga servidores.
 
 ## 0.4.0
