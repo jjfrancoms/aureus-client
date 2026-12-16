@@ -1339,3 +1339,23 @@ body.network-mode .owner-connect.connected { display: flex !important; }
 .essential-settings input[type="checkbox"]:focus-visible { outline: 2px solid rgba(255,255,255,.5); outline-offset: 2px; }
 .essential-settings input[type="checkbox"]:disabled { opacity: .45; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .essential-settings input[type="checkbox"], .essential-settings input[type="checkbox"]::before, .top-link { transition: none; } }
+
+/* Biblioteca, Servidores y Rendimiento ordenados (un solo título por pantalla) */
+.view-toolbar { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 14px; }
+.view-toolbar:not(:has(button:not([hidden]))) { display: none; }
+#ping-all-servers[hidden], #server-form-panel[hidden] { display: none !important; }
+.server-form .actions { display: flex; gap: 8px; }
+.library-select .inline-check { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 400; cursor: pointer; }
+.panel.performance-layout .control-panel + .control-panel { padding-left: 24px; border-left: 1px solid var(--border); }
+@media (max-width: 760px) { .panel.performance-layout .control-panel + .control-panel { padding-left: 0; border-left: 0; padding-top: 18px; border-top: 1px solid var(--border); } }
+/* Nombre y descripción de cada modo en dos líneas, sin mayúsculas forzadas */
+#game-mode-list .content-entry > div > strong,
+#game-mode-list .content-entry > div > small { display: block; }
+#game-mode-list .content-entry > div > small { margin-top: 3px; text-transform: none; letter-spacing: normal; }
+.tool-group.performance-bundle { display: block; }
+.tool-group .experimental-mods { margin-top: 10px; justify-items: start; }
+.tool-group > .panel-kicker + .advanced-setting { margin-top: 0; padding-top: 4px; border-top: 0; }
+.tool-group .feature-tags { justify-content: flex-start; }
+.java-settings .panel-title { align-items: center; }
+.log-viewer .panel-title { align-items: center; gap: 12px; flex-wrap: wrap; }
+#show-server-form[hidden] { display: none !important; }
