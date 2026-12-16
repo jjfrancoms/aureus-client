@@ -648,6 +648,58 @@ pub fn read_state(root: &Path) -> ManagedState {
         .unwrap_or_default()
 }
 
+/// Resultado de comparar una instancia de servidor con lo que Aureus instaló
+/// en su última sincronización.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ServerFilesCheck {
+    pub verified: usize,
+    pub missing: Vec<String>,
+    pub modified: Vec<String>,
+    pub unmanaged_mods: Vec<String>,
+}
+
+/// Revisa los archivos de una instancia de servidor contra su estado
+/// registrado. Devuelve None si nunca se sincronizó. Los archivos "Siempre
+/// igual" deben existir y conservar su hash; los "Solo la primera vez" solo
+/// deben existir, porque el jugador puede cambiarlos.
+pub fn verify_server_files(root: &Path) -> Result<Option<ServerFilesCheck>, String> {
+    if !root.join(STATE_FILE).exists() {
+        return Ok(None);
+    }
+    let state = read_state(root);
+    if state.files.is_empty() && state.server_id.is_empty() {
+        return Err(
+            "El registro de la última sincronización está dañado; pulsa Jugar para rehacerlo"
+                .into(),
+        );
+    }
+    let mut check = ServerFilesCheck::default();
+    for (path, record) in &state.files {
+        let target = root.join(managed_path(path)?);
+        if !target.is_file() {
+            check.missing.push(path.clone());
+            continue;
+        }
+        // Sin atajo por fecha: Verificar siempre calcula el hash real.
+        if record.mode == FileMode::Always && !matches_expected(&target, &record.sha512, None) {
+            check.modified.push(path.clone());
+            continue;
+        }
+        check.verified += 1;
+    }
+    let mods = root.join("mods");
+    if let Ok(entries) = fs::read_dir(&mods) {
+        for entry in entries.filter_map(Result::ok) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".jar") && !state.files.contains_key(&format!("mods/{name}")) {
+                check.unmanaged_mods.push(name);
+            }
+        }
+    }
+    check.unmanaged_mods.sort();
+    Ok(Some(check))
+}
+
 fn write_state(root: &Path, state: &ManagedState) -> Result<(), String> {
     let path = root.join(STATE_FILE);
     let temporary = path.with_extension("json.tmp");
@@ -1284,6 +1336,44 @@ mod tests {
             .join("del-jugador.jar")
             .exists());
         assert!(read_state(&root).files.is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn verifies_server_files_against_the_last_sync() {
+        let root = temp_root("verify");
+        assert_eq!(verify_server_files(&root).unwrap(), None);
+        fs::create_dir_all(root.join("config")).unwrap();
+        fs::write(root.join("mods/bien.jar"), b"bien").unwrap();
+        fs::write(root.join("mods/cambiado.jar"), b"otro contenido").unwrap();
+        fs::write(root.join("config/inicial.txt"), b"editado por el jugador").unwrap();
+        fs::write(root.join("mods/del-jugador.jar"), b"propio").unwrap();
+        let mut state = ManagedState {
+            server_id: "lobby".into(),
+            ..ManagedState::default()
+        };
+        for (path, bytes, mode) in [
+            ("mods/bien.jar", b"bien".as_slice(), FileMode::Always),
+            ("mods/cambiado.jar", b"original", FileMode::Always),
+            ("mods/falta.jar", b"falta", FileMode::Always),
+            ("config/inicial.txt", b"valor inicial", FileMode::Once),
+        ] {
+            state.files.insert(
+                path.into(),
+                ManagedFile {
+                    sha512: format!("{:x}", Sha512::digest(bytes)),
+                    mode,
+                    size: 0,
+                    modified: 0,
+                },
+            );
+        }
+        write_state(&root, &state).unwrap();
+        let check = verify_server_files(&root).unwrap().unwrap();
+        assert_eq!(check.verified, 2);
+        assert_eq!(check.missing, ["mods/falta.jar"]);
+        assert_eq!(check.modified, ["mods/cambiado.jar"]);
+        assert_eq!(check.unmanaged_mods, ["del-jugador.jar"]);
         let _ = fs::remove_dir_all(root);
     }
 }

@@ -429,11 +429,13 @@ function networkCard(server: NetworkServer) {
   const play = Object.assign(document.createElement("button"), { className: "primary", textContent: "Jugar" });
   play.addEventListener("click", () => void playNetworkServer(server));
   card.append(icon, copy, play);
+  const installedCopy = state.textContent;
+  state.textContent = `${installedCopy} · comprobando…`;
   void invoke<ServerStatus>("ping_server", { address: server.address }).then(status => {
     state.textContent = status.online
       ? `En línea · ${status.playersOnline}/${status.playersMax} jugadores${status.latencyMs !== null ? ` · ${status.latencyMs} ms` : ""}`
-      : state.textContent;
-  }).catch(() => undefined);
+      : `${installedCopy} · sin respuesta al ping`;
+  }).catch(() => { state.textContent = `${installedCopy} · sin respuesta al ping`; });
   if (server.news.length) card.append(newsList(server.news));
   return card;
 }
@@ -559,6 +561,29 @@ async function playNetworkServer(server: NetworkServer) {
   if (ready) {
     updateNetworkStage();
     await requestMinecraftLaunch();
+  }
+}
+
+async function repairNetworkInstance(button: HTMLButtonElement) {
+  const serverId = selectedInstanceId.slice("server-".length);
+  if (networkSyncInProgress || launchRequestInProgress || installInProgress) {
+    showToast("Aureus ya está procesando esta acción.", "error");
+    return;
+  }
+  networkSyncInProgress = true;
+  button.disabled = true;
+  showNotice("Reparando los archivos del servidor…");
+  try {
+    if (networkPrefetch) await networkPrefetch;
+    const result = await invoke<NetworkSyncResult>("sync_network_server", { id: serverId });
+    showNotice(`${result.name} reparado: ${result.downloaded} archivos descargados.`, "success");
+    el("#verify-integrity").click();
+  } catch (error) {
+    showNotice(`No se pudo reparar: ${String(error)}`, "error");
+    button.disabled = false;
+  } finally {
+    networkSyncInProgress = false;
+    el("#launch-progress").hidden = true;
   }
 }
 
@@ -693,12 +718,34 @@ async function refreshRuntime() {
   }
 }
 
+// Solo lee la selección guardada en este equipo: no depende de internet, así
+// que el resto de controles se activan de inmediato.
+async function loadSelectedVersion() {
+  const selector = el<HTMLSelectElement>("#minecraft-version");
+  try {
+    const selected = await invoke<string>("selected_version");
+    if (![...selector.options].some(option => option.value === selected)) {
+      selector.append(Object.assign(document.createElement("option"), { value: selected, textContent: selected }));
+    }
+    selector.value = selected;
+    selectedMinecraftVersion = selected;
+    selectedInstanceId = selected;
+    all(".selected-version-label").forEach(label => label.textContent = selected);
+    const initialStatus = await invoke<SelectedVersionStatus>("selected_version_status");
+    all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
+    el("#version-compatibility").textContent = initialStatus.mode === "aureus" ? "Aureus completo" : initialStatus.mode === "fabric" ? `Fabric · ${initialStatus.modCount} mods` : initialStatus.mode === "vanilla" ? "Vanilla preparado" : "Pendiente de preparar";
+    el("#instance-mode").textContent = el("#version-compatibility").textContent ?? "Pendiente";
+  } catch (error) {
+    showNotice(`No se pudo leer la versión seleccionada: ${String(error)}`, "error");
+  }
+  bindVersionSelector(selector);
+}
+
+// Descarga el catálogo oficial de Mojang en segundo plano para llenar el selector.
 async function loadVersionCatalog() {
   const selector = el<HTMLSelectElement>("#minecraft-version");
   try {
-    const [versions, selected] = await Promise.all([
-      invoke<MinecraftVersionEntry[]>("version_catalog"), invoke<string>("selected_version")
-    ]);
+    const versions = await invoke<MinecraftVersionEntry[]>("version_catalog");
     const groups = new Map<string, HTMLOptGroupElement>();
     const groupNames: Record<string, string> = { release: "Versiones estables", snapshot: "Snapshots", old_beta: "Beta históricas", old_alpha: "Alpha históricas" };
     for (const version of versions) {
@@ -713,18 +760,22 @@ async function loadVersionCatalog() {
       option.textContent = `${version.id}${version.id === "1.21.11" ? " · Predeterminada" : ""}${version.installed ? " · Descargada" : ""}`;
       group.append(option);
     }
+    // El jugador pudo cambiar de versión mientras se descargaba el catálogo.
+    if (selector.disabled) return;
+    const current = selectedMinecraftVersion;
     selector.replaceChildren(...groups.values());
-    selector.value = versions.some(version => version.id === selected) ? selected : "1.21.11";
-    selectedMinecraftVersion = selector.value;
-    selectedInstanceId = selector.value;
-    all(".selected-version-label").forEach(label => label.textContent = selector.value);
-    const initialStatus = await invoke<SelectedVersionStatus>("selected_version_status");
-    all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
-    el("#version-compatibility").textContent = initialStatus.mode === "aureus" ? "Aureus completo" : initialStatus.mode === "fabric" ? `Fabric · ${initialStatus.modCount} mods` : initialStatus.mode === "vanilla" ? "Vanilla preparado" : "Pendiente de preparar";
-    el("#instance-mode").textContent = el("#version-compatibility").textContent ?? "Pendiente";
+    if (!versions.some(version => version.id === current)) {
+      selector.prepend(Object.assign(document.createElement("option"), { value: current, textContent: current }));
+    }
+    selector.value = current;
   } catch (error) {
-    showNotice(`No se pudo cargar el catálogo oficial: ${String(error)}`, "error");
+    // En modo red el selector de versiones está oculto: no se avisa al jugador.
+    if (document.body.classList.contains("network-mode")) console.warn("No se pudo cargar el catálogo oficial", error);
+    else showNotice(`No se pudo cargar el catálogo oficial de versiones: ${String(error)}`, "error");
   }
+}
+
+function bindVersionSelector(selector: HTMLSelectElement) {
   selector.addEventListener("change", async () => {
     const previous = selectedMinecraftVersion;
     selector.disabled = true;
@@ -764,7 +815,10 @@ async function showInstanceContent() {
       const row = document.createElement("div"); row.className = "content-entry";
       const name = document.createElement("strong"); name.textContent = entry.name;
       const kindLabel: Record<string, string> = { mod: "Mod", resourcepack: "Resource pack", shader: "Shader", datapack: "Datapack" };
-      const meta = document.createElement("small"); meta.textContent = `${kindLabel[entry.kind] ?? entry.kind} · ${entry.enabled ? "activo" : "inactivo"} · ${(entry.size / 1048576).toFixed(1)} MB`;
+      // En los servidores de la red solo los packs y shaders son del jugador.
+      const serverManaged = selectedInstanceId.startsWith("server-") && entry.kind !== "resourcepack" && entry.kind !== "shader";
+      const meta = document.createElement("small"); meta.textContent = `${kindLabel[entry.kind] ?? entry.kind} · ${entry.enabled ? "activo" : "inactivo"} · ${(entry.size / 1048576).toFixed(1)} MB${serverManaged ? " · lo administra el servidor" : ""}`;
+      if (serverManaged) { row.append(name, meta); return row; }
       const toggle = document.createElement("button"); toggle.className = entry.enabled ? "secondary" : "primary"; toggle.textContent = entry.enabled ? "Desactivar" : entry.kind === "shader" ? "Usar este shader" : "Activar";
       toggle.addEventListener("click", async () => {
         const runtime = await invoke<RuntimeStatus>("runtime_status").catch(() => null);
@@ -1149,7 +1203,8 @@ async function refreshManagedInstances(preferred?: string) {
 
 function applyMinecraftSession(session: MinecraftSession) {
   minecraftSession = session;
-  all<HTMLButtonElement>(".login-action").forEach(button => button.textContent = session.username);
+  // Con sesión activa este botón vuelve a iniciar sesión, por ejemplo si caducó.
+  all<HTMLButtonElement>(".login-action").forEach(button => button.textContent = "Volver a iniciar sesión");
   el(".account strong").textContent = session.username;
   el(".account small").textContent = "Minecraft Java";
   el(".avatar").textContent = session.username.slice(0, 1).toUpperCase();
@@ -1157,6 +1212,18 @@ function applyMinecraftSession(session: MinecraftSession) {
   el("#account-status-copy").textContent = "Cuenta con Minecraft Java verificada correctamente.";
   el("#microsoft-state").textContent = "Conectado";
   el("#license-state").textContent = "Minecraft Java verificado";
+}
+
+function clearMinecraftSession() {
+  minecraftSession = null;
+  all<HTMLButtonElement>(".login-action").forEach(button => button.textContent = "Iniciar con Microsoft");
+  el(".account strong").textContent = "Sin sesión";
+  el(".account small").textContent = "Cuenta Microsoft";
+  el(".avatar").textContent = "?";
+  el("#account-name").textContent = "Sin sesión iniciada";
+  el("#account-status-copy").textContent = "Conecta la cuenta que compró Minecraft Java. Aureus nunca recibe ni guarda tu contraseña.";
+  el("#microsoft-state").textContent = "No conectado";
+  el("#license-state").textContent = "Sin verificar";
 }
 
 async function useAccount(account: StoredAccount) {
@@ -1198,7 +1265,7 @@ async function refreshAccounts() {
         if (!window.confirm(`¿Quitar ${account.username} de este equipo? Se borrarán sus credenciales guardadas.`)) return;
         try {
           showNotice(await invoke<string>("remove_minecraft_account", { uuid: account.uuid }), "success");
-          if (account.active) { minecraftSession = null; el(".account strong").textContent = "Sin sesión"; el(".account small").textContent = "Cuenta Microsoft"; el(".avatar").textContent = "?"; }
+          if (account.active) clearMinecraftSession();
         } catch (error) { showNotice(String(error), "error"); }
         await refreshAccounts();
       });
@@ -1316,7 +1383,16 @@ window.addEventListener("DOMContentLoaded", async () => {
       el("#server-feedback").textContent = String(error);
     }
   });
-  el("#ping-all-servers").addEventListener("click", () => void refreshServers());
+  el("#ping-all-servers").addEventListener("click", () => {
+    void refreshServers();
+    // En modo red la lista personal está oculta: se vuelven a comprobar las tarjetas de la red.
+    if (network?.configured && !network.error) {
+      const previous = document.querySelector<HTMLElement>("#network-prefetch-status")?.textContent ?? "";
+      renderNetwork(network);
+      const status = document.querySelector<HTMLElement>("#network-prefetch-status");
+      if (status) status.textContent = previous;
+    }
+  });
   void refreshServers();
   void setupDiscordSettings();
   el<HTMLFormElement>("#benchmark-form").addEventListener("submit", async event => {
@@ -1341,14 +1417,18 @@ window.addEventListener("DOMContentLoaded", async () => {
     const panel = el("#recovery-result"); panel.hidden = false;
     try {
       const report = await invoke<IntegrityReport>("verify_instance_integrity", { instanceId: selectedInstanceId });
-      const title = document.createElement("h3"); title.textContent = report.valid ? "Integridad verificada" : "La instancia necesita reparación";
+      const serverInstance = selectedInstanceId.startsWith("server-");
+      const title = document.createElement("h3"); title.textContent = !report.valid ? "La instancia necesita reparación" : report.verifiedFiles ? "Integridad verificada" : "Nada que verificar todavía";
       const detail = document.createElement("p");
-      const extras = report.unmanagedFiles.length ? ` · ${report.unmanagedFiles.length} mods personales preservados` : "";
+      const extras = report.unmanagedFiles.length
+        ? serverInstance ? ` · ${report.unmanagedFiles.length} mods tuyos se apartarán al jugar` : ` · ${report.unmanagedFiles.length} mods personales preservados`
+        : "";
       detail.textContent = `${report.summary}${extras}`;
       panel.replaceChildren(title, detail);
       if (!report.valid) {
-        const repair = document.createElement("button"); repair.className = "primary install-action"; repair.textContent = "Reparar archivos"; panel.append(repair);
-        repair.addEventListener("click", () => all<HTMLButtonElement>(".install-action")[0]?.click());
+        const repair = document.createElement("button"); repair.className = "primary"; repair.textContent = "Reparar archivos"; panel.append(repair);
+        // Un servidor de la red se repara sincronizándolo otra vez; el resto, preparando la versión.
+        repair.addEventListener("click", () => serverInstance ? void repairNetworkInstance(repair) : all<HTMLButtonElement>(".install-action")[0]?.click());
       }
     } catch (error) { panel.textContent = `No se pudo verificar: ${String(error)}`; }
   });
@@ -1405,7 +1485,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   el("#duplicate-instance").addEventListener("click", async () => { const name = window.prompt("Nombre de la copia", `Copia de ${selectedInstanceId}`)?.trim(); if (!name) return; const id = `${selectedMinecraftVersion}-${Date.now()}`; try { await invoke("duplicate_managed_instance", { sourceId:selectedInstanceId, newId:id, newName:name }); await refreshManagedInstances(id); selectedInstanceId = id; await invoke("select_managed_instance", { id }); showNotice("Instancia duplicada y seleccionada.", "success"); } catch (error) { showNotice(String(error), "error"); } });
   el("#import-instance").addEventListener("click", async () => { const archivePath = window.prompt("Ruta del archivo .aureuspack")?.trim(); if (!archivePath) return; const id = `${selectedMinecraftVersion}-import-${Date.now()}`; try { await invoke("import_instance", { archivePath, newId:id, version:selectedMinecraftVersion }); await refreshManagedInstances(id); selectedInstanceId = id; await invoke("select_managed_instance", { id }); showNotice("Paquete importado y aislado correctamente.", "success"); } catch (error) { showNotice(String(error), "error"); } });
   el("#delete-instance").addEventListener("click", async () => { if (!selectedInstanceId || !window.confirm(`¿Eliminar ${selectedInstanceId} y sus archivos?`)) return; try { await invoke("delete_managed_instance", { id:selectedInstanceId, deleteFiles:true }); await invoke("select_version", { version:selectedMinecraftVersion }); selectedInstanceId = selectedMinecraftVersion; await refreshManagedInstances(); showNotice("Instancia eliminada.", "success"); } catch (error) { showNotice(String(error), "error"); } });
-  el("#logout-account").addEventListener("click", async () => { try { showNotice(await invoke<string>("logout_minecraft_account"), "success"); minecraftSession = null; el(".account strong").textContent = "Sin sesión"; el(".account small").textContent = "Cuenta Microsoft"; el(".avatar").textContent = "?"; await refreshAccounts(); } catch (error) { showNotice(String(error), "error"); } });
+  el("#logout-account").addEventListener("click", async () => { try { showNotice(await invoke<string>("logout_minecraft_account"), "success"); clearMinecraftSession(); await refreshAccounts(); } catch (error) { showNotice(String(error), "error"); } });
   void refreshAccounts();
   void listen<LaunchProgress>("network-prefetch", event => {
     const status = document.querySelector<HTMLElement>("#network-prefetch-status");
@@ -1452,13 +1532,17 @@ window.addEventListener("DOMContentLoaded", async () => {
     all<HTMLButtonElement>(".play-action").forEach(button => button.hidden = false);
     void refreshRuntime();
   }).catch(error => console.warn("No se pudo escuchar el estado del juego", error));
-  try {
-    const restored = await invoke<MinecraftSession | null>("current_minecraft_session")
-      ?? await invoke<MinecraftSession | null>("ensure_active_session").catch(() => null);
-    if (restored) applyMinecraftSession(restored);
-  } catch (error) {
-    console.warn("No se pudo restaurar la sesión", error);
-  }
+  // Restaurar la sesión puede renovar el token por internet: no se espera, para
+  // que ningún botón quede bloqueado mientras tanto.
+  void (async () => {
+    try {
+      const restored = await invoke<MinecraftSession | null>("current_minecraft_session")
+        ?? await invoke<MinecraftSession | null>("ensure_active_session").catch(() => null);
+      if (restored) applyMinecraftSession(restored);
+    } catch (error) {
+      console.warn("No se pudo restaurar la sesión", error);
+    }
+  })();
   el("#confirm-launch").addEventListener("click", playMinecraft);
   el("#configure-before-launch").addEventListener("click", () => {
     el<HTMLDialogElement>("#launch-confirmation").close();
@@ -1466,7 +1550,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   el("#cancel-launch").addEventListener("click", cancelLaunch);
   el("#kill-game").addEventListener("click", killMinecraft);
-  await Promise.allSettled([refreshRuntime(), loadVersionCatalog(), refreshManagedInstances()]);
+  await Promise.allSettled([refreshRuntime(), loadSelectedVersion().then(() => refreshManagedInstances())]);
+  void loadVersionCatalog();
   window.setInterval(refreshRuntime, 1000);
   el("#run-diagnostics").addEventListener("click", async () => {
     showNotice("Recopilando diagnóstico local…");
@@ -1525,14 +1610,21 @@ window.addEventListener("DOMContentLoaded", async () => {
   el<HTMLInputElement>("#skin-file").addEventListener("change", async event => {
     const file = (event.target as HTMLInputElement).files?.[0];
     if (!file) return;
+    const input = event.target as HTMLInputElement;
+    input.value = "";
     if (file.type !== "image/png") return showNotice("Las skins deben estar en formato PNG.", "error");
+    // El backend usa la cuenta activa y avisa si no hay sesión iniciada.
+    const slim = el<HTMLInputElement>("#skin-slim").checked;
+    showNotice("Subiendo la skin a tu cuenta de Minecraft…");
     try {
+      const png = Array.from(new Uint8Array(await file.arrayBuffer()));
+      const message = await invoke<string>("upload_minecraft_skin", { png, slim });
       await saveAsset("local-skin", file);
       localStorage.setItem("aureus.skinName", file.name);
       displaySkin(file, file.name);
-      showNotice("Skin guardada en la biblioteca local.", "success");
+      showNotice(`${message}. Se verá al entrar al juego.`, "success");
     } catch (error) {
-      showNotice(`No se pudo guardar la skin: ${String(error)}`, "error");
+      showNotice(`No se pudo subir la skin: ${String(error)}`, "error");
     }
   });
   all(".login-action, .login-action-add").forEach(button => button.addEventListener("click", login));
