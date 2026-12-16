@@ -53,7 +53,7 @@ const pageCopy: Record<ViewName, [string, string]> = {
 };
 // Enlaces de la barra superior. Pega aquí la invitación de tu servidor de
 // Discord (https://discord.gg/…); mientras esté vacía, el ícono no se muestra.
-const DISCORD_INVITE_URL = "";
+const DISCORD_INVITE_URL = "https://discord.gg/YTWrf46bzZ";
 const GITHUB_REPOSITORY_URL = "https://github.com/jjfrancoms/aureus-client";
 const isDiscordInvite = (url: string) => /^https:\/\/(discord\.gg|discord\.com\/invite)\/[A-Za-z0-9-]+\/?$/.test(url);
 let activeInstance: ManagedInstance | null = null;
