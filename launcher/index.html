@@ -20,19 +20,26 @@
         <button id="owner-nav" class="nav-item owner-nav" data-view="owner" hidden><span>✦</span>Owner</button>
       </nav>
       <div id="quick-accounts" class="quick-accounts" role="group" aria-label="Cambiar de cuenta" hidden></div>
-      <button id="account-menu" class="account" aria-label="Ver mi cuenta">
-        <div class="avatar">?</div>
-        <div><strong>Sin sesión</strong><small>Cuenta Microsoft</small></div>
-      </button>
+      <div class="top-end">
+        <div class="top-links" role="group" aria-label="Enlaces de Aureus">
+          <button id="open-discord" class="top-link" type="button" title="Entrar al servidor de Discord" aria-label="Entrar al servidor de Discord" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z"/><path d="M19 9h1a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v2.5L15.5 18H12"/></svg></button>
+          <button id="open-github" class="top-link" type="button" title="Ver el código de Aureus en GitHub" aria-label="Ver el código de Aureus en GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 7 3.5 12l5 5"/><path d="M15.5 7l5 5-5 5"/><path d="M13.5 4.5l-3 15"/></svg></button>
+          <button id="global-update" class="top-link global-update" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10.5l5 5 5-5"/><path d="M5 19.5h14"/></svg><span class="update-dot" aria-hidden="true"></span><b id="global-update-label"></b></button>
+        </div>
+        <button id="account-menu" class="account" aria-label="Ver mi cuenta" title="Mi cuenta">
+          <div class="avatar">?</div>
+          <div><strong>Sin sesión</strong><small>Cuenta Microsoft</small></div>
+        </button>
+      </div>
     </aside>
 
     <main>
       <header class="page-header">
         <div><p class="eyebrow">AUREUS CLIENT</p><h1 id="page-title">Inicio</h1><p id="page-description">Prepara Minecraft para jugar con Aureus.</p></div>
-        <div class="header-actions"><button id="global-update" class="global-update" hidden><span class="update-dot"></span><b id="global-update-label">Buscando actualización…</b></button><span class="version">v0.4.1 · <span class="selected-version-label">1.21.11</span></span></div>
+        <div class="header-actions"><span class="version">v0.4.1 · <span class="selected-version-label">1.21.11</span></span></div>
       </header>
 
-      <div id="notice" class="notice" role="status" aria-live="polite">Comprobando tu instalación…</div>
+      <div id="notice" class="notice" role="status" aria-live="polite"><span id="notice-text">Comprobando tu instalación…</span><button id="notice-action" class="secondary notice-action" type="button" hidden></button></div>
 
       <section class="view active" data-view-panel="home">
         <article class="launcher-stage">
@@ -142,14 +149,13 @@
 
 
       <section class="view" data-view-panel="settings">
-        <div class="library-heading"><div><span class="panel-kicker">AJUSTES</span><h2>Preferencias</h2><p>Solo las opciones esenciales del launcher.</p></div></div>
         <article class="panel essential-settings">
-          <label><span><strong>Actualizaciones automáticas</strong><small>Comprobar al abrir Aureus</small></span><input id="update-check" type="checkbox" checked /></label>
-          <label><span><strong>Interfaz compacta</strong><small>Reduce espacios y tamaños</small></span><input id="compact-mode" type="checkbox" /></label>
-          <label><span><strong>Discord Rich Presence</strong><small id="discord-copy">Muestra en Discord que juegas con Aureus, con versión y modo</small></span><input id="discord-enabled" type="checkbox" /></label>
-          <label><span><strong>Mostrar el servidor en Discord</strong><small>Incluye la dirección del servidor en tu actividad</small></span><input id="discord-server" type="checkbox" /></label>
-          <label class="network-only"><span><strong>Preparar servidores en segundo plano</strong><small>Al abrir Aureus descarga los cambios de tu servidor para que Jugar sea inmediato</small></span><input id="network-prefetch" type="checkbox" checked /></label>
-          <label class="network-only"><span><strong>Herramientas avanzadas</strong><small>Muestra versiones, Modrinth, importar/exportar y servidores propios</small></span><input id="advanced-tools" type="checkbox" /></label>
+          <label><span><strong>Actualizaciones automáticas</strong><small>Comprobar al abrir Aureus</small></span><input id="update-check" type="checkbox" role="switch" checked /></label>
+          <label><span><strong>Interfaz compacta</strong><small>Reduce espacios y tamaños</small></span><input id="compact-mode" type="checkbox" role="switch" /></label>
+          <label id="discord-enabled-row" hidden><span><strong>Discord Rich Presence</strong><small>Muestra en Discord que juegas con Aureus, con versión y modo</small></span><input id="discord-enabled" type="checkbox" role="switch" /></label>
+          <label id="discord-server-row" class="sub-setting" hidden><span><strong>Mostrar el servidor en Discord</strong><small>Incluye la dirección del servidor en tu actividad</small></span><input id="discord-server" type="checkbox" role="switch" /></label>
+          <label class="network-only"><span><strong>Preparar servidores en segundo plano</strong><small>Al abrir Aureus descarga los cambios de tu servidor para que Jugar sea inmediato</small></span><input id="network-prefetch" type="checkbox" role="switch" checked /></label>
+          <label class="network-only"><span><strong>Herramientas avanzadas</strong><small>Muestra versiones, Modrinth, importar/exportar y servidores propios</small></span><input id="advanced-tools" type="checkbox" role="switch" /></label>
         </article>
         <article class="panel updater-simple"><div><span class="panel-kicker">ACTUALIZACIONES</span><h3 id="updater-title">Aureus está actualizado</h3><p id="updater-status">La comprobación automática está activa.</p><div class="update-progress" id="update-progress" hidden><span id="update-progress-bar"></span></div></div><button id="check-update-now" class="secondary">Comprobar</button></article>
         <article id="owner-connect-card" class="panel settings-row owner-connect advanced-only"><div><span class="panel-kicker">OWNER</span><h3 id="owner-connect-title">Administra tu red desde aquí</h3><p id="owner-connect-copy">Conecta tu cuenta de GitHub para editar tus servidores y publicarlos. Tus jugadores no ven esta sección.</p></div><button id="owner-connect" class="primary">Conectar GitHub</button></article>
