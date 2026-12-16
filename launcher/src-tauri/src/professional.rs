@@ -464,6 +464,9 @@ pub fn list_instance_content(instance_id: String) -> Result<Vec<ContentEntry>, S
 
 #[tauri::command]
 pub fn verify_instance_integrity(instance_id: String) -> Result<IntegrityReport, String> {
+    if crate::network::is_server_instance(&instance_id) {
+        return verify_server_instance(&instance_id);
+    }
     let mods = instance_root(&instance_id)?.join("mods");
     let manifest_path = mods.join(".aureus-mods.json");
     if !manifest_path.exists() {
@@ -537,6 +540,39 @@ pub fn verify_instance_integrity(instance_id: String) -> Result<IntegrityReport,
         missing_files: missing,
         modified_files: modified,
         unmanaged_files: unmanaged,
+        summary,
+    })
+}
+
+/// Los servidores de la red no usan el manifiesto de Aureus: se comparan con
+/// lo que instaló su última sincronización.
+fn verify_server_instance(instance_id: &str) -> Result<IntegrityReport, String> {
+    let Some(check) = crate::network::verify_server_files(&instance_root(instance_id)?)? else {
+        return Ok(IntegrityReport {
+            valid: true,
+            verified_files: 0,
+            missing_files: Vec::new(),
+            modified_files: Vec::new(),
+            unmanaged_files: Vec::new(),
+            summary: "Este servidor todavía no se descargó; se prepara al pulsar Jugar".into(),
+        });
+    };
+    let valid = check.missing.is_empty() && check.modified.is_empty();
+    let summary = if valid {
+        format!("{} archivos del servidor verificados", check.verified)
+    } else {
+        format!(
+            "{} ausentes y {} modificados respecto a lo que publicó el servidor",
+            check.missing.len(),
+            check.modified.len()
+        )
+    };
+    Ok(IntegrityReport {
+        valid,
+        verified_files: check.verified,
+        missing_files: check.missing,
+        modified_files: check.modified,
+        unmanaged_files: check.unmanaged_mods,
         summary,
     })
 }
