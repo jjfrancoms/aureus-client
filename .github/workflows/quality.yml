@@ -1,11 +1,20 @@
 name: Quality
 
 on:
+  # En las ramas de un PR ya corre por pull_request; correrlo también por push
+  # duplicaba cada job (y los Mac escasean). main y los tags siguen probándose.
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
   contents: read
+
+# Un push nuevo al mismo PR cancela la ronda anterior en vez de hacer cola.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   network-tools:
@@ -35,7 +44,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        # macOS se prueba en "Verify Aureus", que compila y empaqueta la app
+        # completa. Repetirlo aquí solo sumaba otra espera por un Mac.
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -55,6 +66,9 @@ jobs:
           cache: npm
           cache-dependency-path: launcher/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri -> target
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         working-directory: .
