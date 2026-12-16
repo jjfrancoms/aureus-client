@@ -48,9 +48,14 @@ const pageCopy: Record<ViewName, [string, string]> = {
   servers: ["Servidores", "Comprueba tus servidores y entra directo."],
   performance: ["Rendimiento", "Prioriza fluidez, equilibrio o calidad visual."],
   account: ["Cuenta", "Gestiona Microsoft, la licencia y el acceso sin conexión."],
-  settings: ["Ajustes", "Configura tu cuenta y las preferencias del launcher."],
+  settings: ["Ajustes", "Elige cómo funciona Aureus en este equipo."],
   owner: ["Owner", "Edita tu red y publícala para tus jugadores."],
 };
+// Enlaces de la barra superior. Pega aquí la invitación de tu servidor de
+// Discord (https://discord.gg/…); mientras esté vacía, el ícono no se muestra.
+const DISCORD_INVITE_URL = "";
+const GITHUB_REPOSITORY_URL = "https://github.com/jjfrancoms/aureus-client";
+const isDiscordInvite = (url: string) => /^https:\/\/(discord\.gg|discord\.com\/invite)\/[A-Za-z0-9-]+\/?$/.test(url);
 let activeInstance: ManagedInstance | null = null;
 let toastTimer: number | undefined;
 let selectedMinecraftVersion = "1.21.11";
@@ -77,11 +82,13 @@ async function installPendingUpdate() {
   const button = el<HTMLButtonElement>("#check-update-now");
   updateInProgress = true;
   button.disabled = true;
+  const version = pendingUpdate.version;
   const globalButton = el<HTMLButtonElement>("#global-update");
   const globalLabel = el<HTMLElement>("#global-update-label");
-  globalButton.hidden = false;
   globalButton.disabled = true;
-  title.textContent = `Instalando Aureus ${pendingUpdate.version}`;
+  setUpdateArrow(`Descargando Aureus ${version}…`);
+  globalLabel.textContent = "0%";
+  title.textContent = `Instalando Aureus ${version}`;
   status.textContent = "Descargando y verificando la firma…";
   progress.hidden = false;
   try {
@@ -94,7 +101,7 @@ async function installPendingUpdate() {
       const percent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0;
       bar.style.width = `${percent}%`;
       status.textContent = total > 0 ? `Descargando y verificando… ${percent}%` : "Instalando actualización verificada…";
-      globalLabel.textContent = total > 0 ? `Descargando ${percent}%` : "Instalando…";
+      globalLabel.textContent = total > 0 ? `${percent}%` : "…";
     });
     title.textContent = "Actualización instalada";
     status.textContent = "Reiniciando Aureus…";
@@ -105,7 +112,8 @@ async function installPendingUpdate() {
     title.textContent = "No se pudo actualizar";
     status.textContent = String(error);
     progress.hidden = true;
-    globalLabel.textContent = "Reintentar descarga";
+    globalLabel.textContent = "";
+    setUpdateArrow(`Reintentar la actualización a Aureus ${version}`);
     showNotice(`Actualización no completada: ${String(error)}`, "error");
   } finally {
     updateInProgress = false;
@@ -124,9 +132,6 @@ async function checkForAureusUpdate(manual = false) {
   updateInProgress = true;
   button.disabled = true;
   button.textContent = "Buscando…";
-  globalButton.hidden = false;
-  globalButton.disabled = true;
-  globalLabel.textContent = "Buscando actualización…";
   title.textContent = "Buscando actualización…";
   status.textContent = "Consultando el canal estable de Aureus.";
   try {
@@ -136,6 +141,7 @@ async function checkForAureusUpdate(manual = false) {
       status.textContent = "Tienes la versión estable más reciente.";
       button.textContent = "Buscar ahora";
       globalButton.hidden = true;
+      globalLabel.textContent = "";
       if (manual) showNotice("No hay actualizaciones disponibles.", "success");
       return;
     }
@@ -144,7 +150,8 @@ async function checkForAureusUpdate(manual = false) {
     button.textContent = "Descargar actualización";
     globalButton.hidden = false;
     globalButton.disabled = false;
-    globalLabel.textContent = `Actualizar a ${pendingUpdate.version}`;
+    globalLabel.textContent = "";
+    setUpdateArrow(`Actualizar Aureus a ${pendingUpdate.version}. Se descarga, se verifica y Aureus se reinicia.`);
     showNotice(`Nueva versión ${pendingUpdate.version} disponible.`, "neutral");
   } catch (error) {
     const message = String(error);
@@ -152,14 +159,21 @@ async function checkForAureusUpdate(manual = false) {
     title.textContent = platformPending ? "Actualización de Windows en preparación" : "No se pudo comprobar";
     status.textContent = platformPending ? "macOS terminó primero. Aureus volverá a comprobar cuando el instalador de Windows esté publicado." : message;
     button.textContent = "Reintentar";
-    globalButton.hidden = false;
+    // La flecha solo aparece cuando hay una versión nueva publicada; los
+    // errores de comprobación se muestran en Ajustes › Actualizaciones.
+    globalButton.hidden = !pendingUpdate;
     globalButton.disabled = false;
-    globalLabel.textContent = platformPending ? "Windows aún se está preparando" : "Reintentar actualización";
     if (manual) showNotice(platformPending ? "La versión de Windows todavía se está generando. Intenta nuevamente en unos minutos." : `No se pudo buscar actualizaciones: ${message}`, platformPending ? "neutral" : "error");
   } finally {
     updateInProgress = false;
     button.disabled = false;
   }
+}
+
+function setUpdateArrow(description: string) {
+  const button = el<HTMLButtonElement>("#global-update");
+  button.title = description;
+  button.setAttribute("aria-label", description);
 }
 
 const mediaDatabase = () => new Promise<IDBDatabase>((resolve, reject) => {
@@ -231,10 +245,17 @@ function displaySkin(blob: Blob | null, name = "Skin importada") {
   el("#skin-name").textContent = name;
 }
 
-function showNotice(message: string, tone: "neutral" | "success" | "error" = "neutral") {
+type NoticeAction = { label: string; run: () => unknown };
+
+function showNotice(message: string, tone: "neutral" | "success" | "error" = "neutral", action?: NoticeAction) {
   const notice = el("#notice");
-  notice.textContent = message;
+  const button = el<HTMLButtonElement>("#notice-action");
+  el("#notice-text").textContent = message;
   notice.dataset.tone = tone;
+  button.hidden = !action;
+  button.disabled = false;
+  button.textContent = action?.label ?? "";
+  button.onclick = action ? () => { button.disabled = true; void action.run(); } : null;
 }
 
 function showToast(message: string, tone: "success" | "error" = "success") {
@@ -289,7 +310,8 @@ async function refresh() {
     const ready = selected.prepared && status.javaAvailable;
     el("#health-label").textContent = ready ? "LISTO" : "ACCIÓN NECESARIA";
     el("#health-detail").textContent = ready ? `Minecraft ${selected.version} está preparado` : selected.prepared ? "Java necesita reparación" : `Prepara Minecraft ${selected.version}`;
-    showNotice(selected.prepared ? `Minecraft ${selected.version} está preparado.` : `Minecraft ${selected.version} aún debe prepararse.`, selected.prepared ? "success" : "neutral");
+    if (selected.prepared) showNotice(`Minecraft ${selected.version} está preparado.`, "success");
+    else showNotice(`Minecraft ${selected.version} aún no está preparado. Jugar lo prepara la primera vez, o puedes hacerlo ahora.`, "neutral", { label: "Preparar ahora", run: installMod });
   } catch (error) {
     showNotice(`No se pudo revisar el sistema: ${String(error)}`, "error");
   }
@@ -996,12 +1018,13 @@ async function refreshGameModes() {
 async function setupDiscordSettings() {
   const enabled = el<HTMLInputElement>("#discord-enabled");
   const server = el<HTMLInputElement>("#discord-server");
+  // Sin ID de aplicación de Discord en la compilación, las opciones no se
+  // pueden usar: se esconden. "Mostrar el servidor" depende de Rich Presence.
   const apply = (status: DiscordStatus) => {
     enabled.checked = status.enabled;
     server.checked = status.showServer;
-    enabled.disabled = !status.available;
-    server.disabled = !status.available || !status.enabled;
-    if (!status.available) el("#discord-copy").textContent = "Esta compilación no incluye un ID de aplicación de Discord.";
+    el("#discord-enabled-row").hidden = !status.available;
+    el("#discord-server-row").hidden = !status.available || !status.enabled;
   };
   try { apply(await invoke<DiscordStatus>("discord_status")); } catch (error) { console.warn("Discord no disponible", error); }
   const save = async () => {
@@ -1663,10 +1686,13 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (pendingUpdate) void installPendingUpdate();
     else void checkForAureusUpdate(true);
   });
-  el("#global-update").addEventListener("click", () => {
-    if (pendingUpdate) void installPendingUpdate();
-    else void checkForAureusUpdate(true);
-  });
+  el("#global-update").addEventListener("click", () => { if (pendingUpdate) void installPendingUpdate(); });
+
+  const openLink = (url: string) => openUrl(url).catch(error => showNotice(`No se pudo abrir el enlace: ${String(error)}`, "error"));
+  const discord = el<HTMLButtonElement>("#open-discord");
+  discord.hidden = !isDiscordInvite(DISCORD_INVITE_URL);
+  discord.addEventListener("click", () => void openLink(DISCORD_INVITE_URL));
+  el("#open-github").addEventListener("click", () => void openLink(GITHUB_REPOSITORY_URL));
   if (updateCheck.checked) void checkForAureusUpdate();
 
   const compact = el<HTMLInputElement>("#compact-mode");
