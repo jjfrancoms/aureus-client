@@ -937,7 +937,9 @@ pub fn save_java_settings(
     upsert_managed_instance(instance)
 }
 
-#[tauri::command]
+// async: lanza procesos del sistema (PowerShell en Windows); fuera del hilo
+// principal para no congelar la ventana mientras responden.
+#[tauri::command(async)]
 pub fn recommend_hardware_profile() -> HardwareProfile {
     let memory_mb = detect_memory_mb();
     let cpu_threads = std::thread::available_parallelism()
@@ -1023,7 +1025,9 @@ fn detect_on_battery() -> bool {
     false
 }
 
-#[tauri::command]
+// async: lanza procesos del sistema (PowerShell en Windows); fuera del hilo
+// principal para no congelar la ventana mientras responden.
+#[tauri::command(async)]
 pub fn system_telemetry(pid: Option<u32>) -> SystemTelemetry {
     let mut cpu = 0.0;
     let mut memory_mb = 0;
