@@ -44,9 +44,9 @@ const el = <T extends HTMLElement>(selector: string) => document.querySelector<T
 const all = <T extends HTMLElement>(selector: string) => [...document.querySelectorAll<T>(selector)];
 const pageCopy: Record<ViewName, [string, string]> = {
   home: ["Inicio", "Prepara Minecraft para jugar con Aureus."],
-  instances: ["Instancias", "Administra Aureus y su instalación de Minecraft."],
-  servers: ["Servidores", "Comprueba tus servidores y entra directo."],
-  performance: ["Rendimiento", "Prioriza fluidez, equilibrio o calidad visual."],
+  instances: ["Biblioteca", "Elige una versión de Minecraft y Aureus prepara todo lo necesario."],
+  servers: ["Servidores", "Comprueba si están en línea y entra directo desde Aureus."],
+  performance: ["Rendimiento", "Ajusta el perfil y la memoria según tu equipo. Los cambios se guardan solos."],
   account: ["Cuenta", "Gestiona Microsoft, la licencia y el acceso sin conexión."],
   settings: ["Ajustes", "Elige cómo funciona Aureus en este equipo."],
   owner: ["Owner", "Edita tu red y publícala para tus jugadores."],
@@ -70,6 +70,12 @@ let backgroundObjectUrl: string | null = null;
 let skinObjectUrl: string | null = null;
 let pendingServer: SavedServer | null = null;
 let network: NetworkOverview | null = null;
+let savedServerCount = 0;
+let versionCatalog: MinecraftVersionEntry[] = [];
+// Texto del contenido preparado ("Fabric · 12 mods"); vacío si falta preparar.
+let selectedContentCopy = "";
+let hardwareRecommendation: HardwareProfile | null = null;
+let hardwareDetection: Promise<void> | null = null;
 let networkSyncInProgress = false;
 let networkPrefetch: Promise<unknown> | null = null;
 
@@ -284,6 +290,7 @@ function switchView(view: ViewName) {
   document.body.classList.toggle("home-active", view === "home");
   document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
   if (view === "owner") void loadOwnerPanel();
+  if (view === "performance") void detectHardware();
 }
 
 function applyStatus(status: Status) {
@@ -301,11 +308,7 @@ async function refresh() {
     ]);
     applyStatus(status);
     all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
-    const selectedCopy = selected.mode === "fabric" ? `Fabric · ${selected.modCount} mods` : selected.mode === "vanilla" ? "Vanilla preparado" : "Pendiente de preparar";
-    el("#version-compatibility").textContent = selectedCopy;
-    el("#instance-mode").textContent = selectedCopy;
-    el("#instance-state").textContent = selected.prepared ? "Preparada" : "Pendiente";
-    el("#instance-state").classList.toggle("good", selected.prepared);
+    showVersionStatus(selected);
     all<HTMLButtonElement>(".install-action").forEach(button => button.textContent = selected.prepared ? "Reparar" : "Preparar");
     const ready = selected.prepared && status.javaAvailable;
     el("#health-label").textContent = ready ? "LISTO" : "ACCIÓN NECESARIA";
@@ -315,6 +318,13 @@ async function refresh() {
   } catch (error) {
     showNotice(`No se pudo revisar el sistema: ${String(error)}`, "error");
   }
+}
+
+// El aviso superior y el botón Preparar ya dicen si falta preparar; aquí solo se
+// muestra qué contiene la versión cuando ya está lista.
+function showVersionStatus(status: SelectedVersionStatus) {
+  selectedContentCopy = !status.prepared ? "" : status.mode === "aureus" ? "Aureus completo" : status.mode === "fabric" ? `Fabric · ${status.modCount} mods` : status.mode === "vanilla" ? "Vanilla preparado" : "";
+  el("#version-compatibility").textContent = selectedContentCopy;
 }
 
 async function installMod() {
@@ -342,7 +352,6 @@ async function installMod() {
     await refresh();
     showNotice(`Instalación completada: ${path}`, "success");
     all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
-    el("#version-compatibility").textContent = path.includes("Vanilla") ? "Vanilla preparado" : "Fabric y mods preparados";
     return true;
   } catch (error) {
     showNotice(`No se pudo instalar: ${String(error)}`, "error");
@@ -468,6 +477,7 @@ function applyNetworkMode() {
   const configured = Boolean(network?.configured && !network.error && network.servers.length);
   document.body.classList.toggle("has-network", configured);
   document.body.classList.toggle("network-mode", configured && localStorage.getItem("aureus.advancedTools") !== "true");
+  updatePingAllButton();
 }
 
 // Al abrir el launcher deja listo el servidor elegido en segundo plano, así
@@ -491,8 +501,12 @@ function prefetchNetworkServer() {
 function renderNetwork(overview: NetworkOverview) {
   for (const id of ["#network-servers"]) {
     const panel = el(id);
-    panel.hidden = !overview.configured;
-    if (!overview.configured) continue;
+    // Un 404 significa que la red todavía no se publicó: para el jugador no
+    // hay nada que mostrar. Otros errores se resumen sin el texto técnico.
+    const notPublished = Boolean(overview.error && /\b404\b/.test(overview.error));
+    if (overview.error) console.warn("Red de servidores no disponible", overview.error);
+    panel.hidden = !overview.configured || notPublished;
+    if (panel.hidden) continue;
     const heading = document.createElement("div");
     heading.className = "panel-title";
     const title = document.createElement("div");
@@ -503,7 +517,7 @@ function renderNetwork(overview: NetworkOverview) {
     heading.append(title);
     const content: HTMLElement[] = [heading];
     if (overview.error) {
-      content.push(Object.assign(document.createElement("p"), { className: "muted-copy", textContent: overview.error }));
+      content.push(Object.assign(document.createElement("p"), { className: "muted-copy", textContent: "No se pudo cargar la lista oficial de servidores. Revisa tu conexión; Aureus la vuelve a buscar cada vez que se abre." }));
     } else {
       const list = document.createElement("div");
       list.className = "network-server-list";
@@ -653,7 +667,7 @@ async function requestMinecraftLaunch() {
     el("#confirm-instance").textContent = activeInstance?.name ?? selectedInstanceId;
     el("#confirm-memory").textContent = `${Math.round((activeInstance?.memoryMb ?? Number(localStorage.getItem("aureus.memory") ?? "5") * 1024) / 1024)} GB`;
   el("#confirm-profile").textContent = activeInstance?.profile ?? localStorage.getItem("aureus.profile") ?? "Personalizado";
-    el("#confirm-content").textContent = el("#version-compatibility").textContent ?? "Preparado";
+    el("#confirm-content").textContent = selectedContentCopy || "Se prepara al iniciar";
     el("#confirm-server-row").hidden = !pendingServer;
     el("#confirm-server").textContent = pendingServer ? `${pendingServer.name} · ${pendingServer.address}` : "—";
     // Cualquier cierre (Cancelar, Escape o Iniciar) consume el servidor
@@ -755,8 +769,7 @@ async function loadSelectedVersion() {
     all(".selected-version-label").forEach(label => label.textContent = selected);
     const initialStatus = await invoke<SelectedVersionStatus>("selected_version_status");
     all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
-    el("#version-compatibility").textContent = initialStatus.mode === "aureus" ? "Aureus completo" : initialStatus.mode === "fabric" ? `Fabric · ${initialStatus.modCount} mods` : initialStatus.mode === "vanilla" ? "Vanilla preparado" : "Pendiente de preparar";
-    el("#instance-mode").textContent = el("#version-compatibility").textContent ?? "Pendiente";
+    showVersionStatus(initialStatus);
   } catch (error) {
     showNotice(`No se pudo leer la versión seleccionada: ${String(error)}`, "error");
   }
@@ -765,36 +778,51 @@ async function loadSelectedVersion() {
 
 // Descarga el catálogo oficial de Mojang en segundo plano para llenar el selector.
 async function loadVersionCatalog() {
-  const selector = el<HTMLSelectElement>("#minecraft-version");
   try {
-    const versions = await invoke<MinecraftVersionEntry[]>("version_catalog");
-    const groups = new Map<string, HTMLOptGroupElement>();
-    const groupNames: Record<string, string> = { release: "Versiones estables", snapshot: "Snapshots", old_beta: "Beta históricas", old_alpha: "Alpha históricas" };
-    for (const version of versions) {
-      let group = groups.get(version.versionType);
-      if (!group) {
-        group = document.createElement("optgroup");
-        group.label = groupNames[version.versionType] ?? version.versionType;
-        groups.set(version.versionType, group);
-      }
-      const option = document.createElement("option");
-      option.value = version.id;
-      option.textContent = `${version.id}${version.id === "1.21.11" ? " · Predeterminada" : ""}${version.installed ? " · Descargada" : ""}`;
-      group.append(option);
-    }
-    // El jugador pudo cambiar de versión mientras se descargaba el catálogo.
-    if (selector.disabled) return;
-    const current = selectedMinecraftVersion;
-    selector.replaceChildren(...groups.values());
-    if (!versions.some(version => version.id === current)) {
-      selector.prepend(Object.assign(document.createElement("option"), { value: current, textContent: current }));
-    }
-    selector.value = current;
+    versionCatalog = await invoke<MinecraftVersionEntry[]>("version_catalog");
+    renderVersionOptions();
   } catch (error) {
     // En modo red el selector de versiones está oculto: no se avisa al jugador.
     if (document.body.classList.contains("network-mode")) console.warn("No se pudo cargar el catálogo oficial", error);
     else showNotice(`No se pudo cargar el catálogo oficial de versiones: ${String(error)}`, "error");
   }
+}
+
+// Por defecto solo se listan las versiones estables (las más nuevas primero).
+// Snapshots, betas y alphas aparecen con "Mostrar snapshots y versiones antiguas".
+function renderVersionOptions() {
+  const selector = el<HTMLSelectElement>("#minecraft-version");
+  // El jugador pudo cambiar de versión mientras se descargaba el catálogo.
+  if (selector.disabled || !versionCatalog.length) return;
+  const showAll = el<HTMLInputElement>("#show-snapshots").checked;
+  const option = (version: MinecraftVersionEntry) => Object.assign(document.createElement("option"), {
+    value: version.id,
+    textContent: `${version.id}${version.id === "1.21.11" ? " · Predeterminada" : ""}${version.installed ? " · Descargada" : ""}`,
+  });
+  const releases = versionCatalog.filter(version => version.versionType === "release");
+  let children: HTMLElement[];
+  if (!showAll) {
+    children = releases.map(option);
+  } else {
+    const groupNames: Record<string, string> = { release: "Versiones estables", snapshot: "Snapshots", old_beta: "Beta históricas", old_alpha: "Alpha históricas" };
+    const order = ["release", "snapshot", "old_beta", "old_alpha"];
+    const types = [...new Set(versionCatalog.map(version => version.versionType))]
+      .sort((a, b) => (order.indexOf(a) + 1 || order.length + 1) - (order.indexOf(b) + 1 || order.length + 1));
+    children = types.map(type => {
+      const group = document.createElement("optgroup");
+      group.label = groupNames[type] ?? type;
+      group.append(...versionCatalog.filter(version => version.versionType === type).map(option));
+      return group;
+    });
+  }
+  const current = selectedMinecraftVersion;
+  selector.replaceChildren(...children);
+  // La versión elegida sigue visible aunque sea un snapshot y estén ocultos.
+  if (![...selector.options].some(item => item.value === current)) {
+    const entry = versionCatalog.find(version => version.id === current);
+    selector.prepend(entry ? option(entry) : Object.assign(document.createElement("option"), { value: current, textContent: current }));
+  }
+  selector.value = current;
 }
 
 function bindVersionSelector(selector: HTMLSelectElement) {
@@ -809,8 +837,7 @@ function bindVersionSelector(selector: HTMLSelectElement) {
       await refreshManagedInstances(version);
       all(".selected-version-label").forEach(label => label.textContent = version);
       const status = await invoke<SelectedVersionStatus>("selected_version_status");
-      el("#version-compatibility").textContent = status.mode === "aureus" ? "Aureus completo" : status.mode === "fabric" ? `Fabric · ${status.modCount} mods` : status.mode === "vanilla" ? "Vanilla preparado" : "Pendiente de preparar y resolver mods";
-      el("#instance-mode").textContent = el("#version-compatibility").textContent ?? "Pendiente";
+      showVersionStatus(status);
       all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
       showNotice(`Versión ${version} seleccionada. Prepara la instancia antes de jugar.`);
     } catch (error) {
@@ -874,7 +901,7 @@ function javaFeedback(message: string, tone: "neutral" | "error" = "neutral") {
 
 function showJavaSettings() {
   el<HTMLTextAreaElement>("#jvm-args").value = activeInstance?.jvmArgs.join("\n") ?? "";
-  el<HTMLButtonElement>("#save-java").disabled = !activeInstance;
+  el<HTMLTextAreaElement>("#jvm-args").disabled = !activeInstance;
   if (!activeInstance) javaFeedback("Prepara la instancia en Biblioteca para ajustar su Java.");
 }
 
@@ -883,16 +910,17 @@ async function loadJavaPresets() {
   try {
     const presets = await invoke<JavaPreset[]>("java_presets");
     container.replaceChildren(...presets.map(preset => {
-      const button = Object.assign(document.createElement("button"), { className: "secondary", textContent: `${preset.label} · ${Math.round(preset.memoryMb / 1024)} GB`, title: preset.description });
+      // Los presets solo cambian los argumentos: la RAM tiene un único control,
+      // el deslizador de Memoria asignada.
+      const button = Object.assign(document.createElement("button"), { className: "secondary", textContent: preset.label, title: preset.description });
       button.addEventListener("click", async () => {
         if (!activeInstance) return javaFeedback("Prepara la instancia en Biblioteca para ajustar su Java.", "error");
         button.disabled = true;
         try {
-          activeInstance = await invoke<ManagedInstance>("apply_java_preset", { instanceId: activeInstance.id, preset: preset.id });
-          setMemorySlider(activeInstance.memoryMb);
+          activeInstance = await invoke<ManagedInstance>("save_java_settings", { instanceId: activeInstance.id, memoryMb: activeInstance.memoryMb, jvmArgs: preset.jvmArgs });
           showJavaSettings();
-          el("#java-preset-info").textContent = preset.description;
-          javaFeedback(`Preset ${preset.label} guardado: ${Math.round(preset.memoryMb / 1024)} GB y ${preset.jvmArgs.length} argumentos.`);
+          el("#java-preset-info").textContent = `${preset.label}: ${preset.description} La memoria no cambia.`;
+          javaFeedback(`Preset ${preset.label} guardado: ${preset.jvmArgs.length} argumentos.`);
         } catch (error) { javaFeedback(String(error), "error"); }
         finally { button.disabled = false; }
       });
@@ -908,7 +936,7 @@ async function saveJavaSettings() {
   try {
     activeInstance = await invoke<ManagedInstance>("save_java_settings", { instanceId: activeInstance.id, memoryMb, jvmArgs });
     showJavaSettings();
-    javaFeedback(`Java guardado: ${memoryMb / 1024} GB y ${activeInstance.jvmArgs.length} argumentos.`);
+    javaFeedback(`Argumentos guardados: ${activeInstance.jvmArgs.length}.`);
   } catch (error) { javaFeedback(String(error), "error"); }
 }
 
@@ -943,8 +971,10 @@ async function refreshServers(ping = true) {
   const list = el("#server-list");
   try {
     const servers = await invoke<SavedServer[]>("list_servers");
+    savedServerCount = servers.length;
+    updatePingAllButton();
     if (!servers.length) {
-      list.replaceChildren(Object.assign(document.createElement("p"), { className: "muted-copy", textContent: "Todavía no añadiste servidores." }));
+      list.replaceChildren(Object.assign(document.createElement("p"), { className: "muted-copy", textContent: "Todavía no añadiste servidores. Pulsa Añadir servidor para guardar uno." }));
       return;
     }
     list.replaceChildren(...servers.map(server => {
@@ -975,6 +1005,21 @@ async function refreshServers(ping = true) {
   } catch (error) {
     list.textContent = `No se pudo leer la lista: ${String(error)}`;
   }
+}
+
+// "Actualizar todos" solo aparece si hay algo que comprobar: servidores propios
+// visibles o servidores de la red oficial.
+function updatePingAllButton() {
+  const personal = savedServerCount > 0 && !document.body.classList.contains("network-mode");
+  const official = Boolean(network?.configured && !network.error && network.servers.length);
+  el<HTMLButtonElement>("#ping-all-servers").hidden = !(personal || official);
+}
+
+function showServerForm(visible: boolean) {
+  el("#server-form-panel").hidden = !visible;
+  el<HTMLButtonElement>("#show-server-form").hidden = visible;
+  el("#server-feedback").textContent = "";
+  if (visible) el<HTMLInputElement>("#server-name").focus();
 }
 
 async function gameIsRunning() {
@@ -1184,21 +1229,44 @@ async function searchMods() {
   } catch (error) { results.textContent = `No se pudo buscar: ${String(error)}`; }
 }
 
+const recommendedProfileOption: Record<string, string> = { BATERIA: "battery", RAM_MINIMA: "memory_saver", EQUILIBRADO: "balanced", COMPETITIVO: "competitive" };
+
+// Detecta el equipo una vez, al abrir Rendimiento. "Aplicar" queda desactivado
+// hasta que se sabe qué perfil recomendar.
+function detectHardware() {
+  if (hardwareDetection) return hardwareDetection;
+  const button = el<HTMLButtonElement>("#recommend-profile");
+  button.disabled = true;
+  el("#hardware-summary").textContent = "Detectando memoria y procesador…";
+  hardwareDetection = invoke<HardwareProfile>("recommend_hardware_profile").then(recommendation => {
+    hardwareRecommendation = recommendation;
+    const value = recommendedProfileOption[recommendation.profile];
+    const name = el<HTMLSelectElement>("#profile").querySelector<HTMLOptionElement>(`option[value="${value}"]`)?.textContent ?? recommendation.profile;
+    el("#hardware-summary").textContent = `${name} con ${Math.round(recommendation.recommendedMemoryMb / 1024)} GB · tu equipo: ${Math.round(recommendation.memoryMb / 1024)} GB RAM, ${recommendation.cpuThreads} hilos${recommendation.onBattery ? ", con batería" : ""}`;
+  }).catch(error => {
+    el("#hardware-summary").textContent = `No se pudo detectar tu equipo: ${String(error)}`;
+    hardwareDetection = null;
+  }).finally(() => {
+    button.disabled = !hardwareRecommendation;
+  });
+  return hardwareDetection;
+}
+
 async function recommendProfile() {
+  const recommendation = hardwareRecommendation;
+  if (!recommendation) return;
   try {
-    const recommendation = await invoke<HardwareProfile>("recommend_hardware_profile");
-    el("#hardware-summary").textContent = `${Math.round(recommendation.memoryMb / 1024)} GB RAM · ${recommendation.cpuThreads} hilos · ${recommendation.gpuName} · ${recommendation.onBattery ? "batería" : "corriente"}`;
-    const memory = el<HTMLInputElement>("#memory"); memory.value = String(Math.round(recommendation.recommendedMemoryMb / 1024));
-    el<HTMLOutputElement>("#memory-value").value = `${memory.value} GB`;
-    localStorage.setItem("aureus.memory", memory.value);
-    const targetFps = recommendation.onBattery ? 60 : recommendation.profile === "RAM_MINIMA" ? 90 : 144;
-    await invoke("sync_client_config", { instanceId: selectedInstanceId, profile: recommendation.profile, renderDistance: recommendation.renderDistance, simulationDistance: recommendation.simulationDistance, targetFps });
+    // Se aplica como si el jugador eligiera ese perfil, así el selector, la
+    // descripción y la configuración del mod coinciden con lo aplicado.
+    const value = recommendedProfileOption[recommendation.profile] ?? "balanced";
+    el<HTMLSelectElement>("#profile").value = value;
+    updateProfile(value);
+    setMemorySlider(recommendation.recommendedMemoryMb);
     if (activeInstance) {
-      activeInstance.memoryMb = recommendation.recommendedMemoryMb;
-      activeInstance.profile = recommendation.profile;
+      activeInstance.memoryMb = Number(el<HTMLInputElement>("#memory").value) * 1024;
       await invoke("upsert_managed_instance", { instance: activeInstance });
     }
-    showNotice("Perfil recomendado guardado en el launcher y el mod.", "success");
+    showNotice("Perfil recomendado aplicado.", "success");
   } catch (error) { showNotice(`No se pudo aplicar la recomendación: ${String(error)}`, "error"); }
 }
 
@@ -1206,11 +1274,16 @@ async function refreshManagedInstances(preferred?: string) {
   const selector = el<HTMLSelectElement>("#managed-instance");
   const instances = await invoke<ManagedInstance[]>("managed_instances");
   selector.replaceChildren(...instances.map(instance => Object.assign(document.createElement("option"), { value:instance.id, textContent:`${instance.name} · ${instance.minecraftVersion}` })));
+  if (!instances.length) selector.append(Object.assign(document.createElement("option"), { value: "", textContent: "Aún no hay instancias" }));
+  selector.disabled = !instances.length;
   const desired = preferred ?? selectedInstanceId;
   if (instances.some(instance => instance.id === desired)) selector.value = desired;
   else if (instances.some(instance => instance.id === selectedMinecraftVersion)) selector.value = selectedMinecraftVersion;
   selectedInstanceId = selector.value || selectedMinecraftVersion;
   activeInstance = instances.find(instance => instance.id === selectedInstanceId) ?? null;
+  el("#instance-mode").textContent = activeInstance
+    ? "Cada instancia guarda sus propios mods y ajustes."
+    : `Se crea al preparar Minecraft ${selectedMinecraftVersion}.`;
   showJavaSettings();
   void refreshGameModes();
   void refreshBenchmarks();
@@ -1319,7 +1392,7 @@ async function login() {
 
 function updateProfile(profile: string) {
   const copy: Record<string, string> = {
-    custom: "5 GB de RAM, 12 chunks visibles y 8 de simulación, conservando partículas y efectos reducidos.",
+    custom: "12 chunks visibles y 8 de simulación, conservando partículas y efectos reducidos.",
     competitive: "Prioriza latencia, 1% low y claridad PvP: partículas mínimas, sombras fuera y distancia estable.",
     memory_saver: "Reduce al mínimo seguro la distancia, efectos y memoria asignada para dejar más RAM libre al sistema.",
     battery: "Limita FPS en segundo plano, distancia y efectos para reducir consumo, temperatura y ruido del portátil.",
@@ -1400,12 +1473,15 @@ window.addEventListener("DOMContentLoaded", async () => {
     try {
       const saved = await invoke<SavedServer>("save_server", { name: name.value, address: address.value });
       name.value = ""; address.value = "";
-      el("#server-feedback").textContent = `${saved.name} añadido.`;
+      showServerForm(false);
+      showToast(`${saved.name} añadido.`, "success");
       await refreshServers();
     } catch (error) {
       el("#server-feedback").textContent = String(error);
     }
   });
+  el("#show-server-form").addEventListener("click", () => showServerForm(true));
+  el("#cancel-server-form").addEventListener("click", () => showServerForm(false));
   el("#ping-all-servers").addEventListener("click", () => {
     void refreshServers();
     // En modo red la lista personal está oculta: se vuelven a comprobar las tarjetas de la red.
@@ -1428,7 +1504,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     } catch (error) { showNotice(String(error), "error"); }
   });
   el("#compare-benchmark").addEventListener("click", compareBenchmarks);
-  el("#save-java").addEventListener("click", saveJavaSettings);
+  el("#jvm-args").addEventListener("change", () => void saveJavaSettings());
   void loadJavaPresets();
   el("#refresh-logs").addEventListener("click", () => void refreshLogList(el<HTMLSelectElement>("#log-file").value));
   el<HTMLSelectElement>("#log-file").addEventListener("change", event => void showLog((event.target as HTMLSelectElement).value));
@@ -1464,7 +1540,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   el("#apply-performance-mods").addEventListener("click", async () => {
     const projects = [el<HTMLInputElement>("#enable-bura").checked && "bura", el<HTMLInputElement>("#enable-rhenium").checked && "rhenium-mod"].filter(Boolean) as string[];
-    if (!projects.length) return showNotice("No seleccionaste mods experimentales.", "neutral");
+    if (!projects.length) return showNotice("Marca al menos un mod experimental para instalarlo.", "neutral");
     const button = el<HTMLButtonElement>("#apply-performance-mods"); button.disabled = true;
     try {
       await invoke("create_instance_backup", { instanceId: selectedInstanceId });
@@ -1527,21 +1603,32 @@ window.addEventListener("DOMContentLoaded", async () => {
       all<HTMLButtonElement>(".play-action").forEach(button => button.hidden = true);
     }
   }).catch(error => console.warn("No se pudo escuchar el progreso de inicio", error));
+  // La lectura lanza procesos del sistema (PowerShell en Windows), así que solo
+  // corre mientras "Avanzado" de Rendimiento está abierto y visible.
   window.setInterval(async () => {
-    if (document.hidden) return;
+    const visible = !document.hidden
+      && el('[data-view-panel="performance"]').classList.contains("active")
+      && el<HTMLDetailsElement>("#performance-advanced").open;
+    if (!visible) return;
     try {
       const runtime = await invoke<RuntimeStatus>("runtime_status");
+      if (!runtime.running) {
+        el("#telemetry-summary").textContent = "Minecraft no está abierto. Juega con esta sección abierta para ver su consumo.";
+        return;
+      }
       const telemetry = await invoke<SystemTelemetry>("system_telemetry", { pid: runtime.pid });
-      el("#telemetry-summary").textContent = runtime.running
-        ? `${telemetry.processMemoryMb} MB · CPU ${telemetry.processCpuPercent.toFixed(1)}% · ${telemetry.thermalState}`
-        : `${telemetry.gpuName} · ${telemetry.onBattery ? "Batería" : "Corriente"}`;
+      // Solo macOS detecta la limitación térmica; "Normal" no se muestra porque
+      // en Windows y Linux no se comprueba.
+      const thermal = telemetry.thermalState !== "Normal" ? ` · ${telemetry.thermalState}` : "";
+      el("#telemetry-summary").textContent = `${telemetry.processMemoryMb} MB · CPU ${telemetry.processCpuPercent.toFixed(1)}%${thermal} · se actualiza cada 3 s`;
     } catch { /* Optional telemetry must not affect launching. */ }
   }, 3000);
   void listen<string>("game-state", event => {
     const successful = event.payload.includes("correctamente");
     showToast(event.payload, successful ? "success" : "error");
     if (!successful) {
-      showNotice(`${event.payload}. Revisa el registro en Biblioteca → Registros y cierres.`, "error");
+      showNotice(`${event.payload}. Revisa el registro en Biblioteca → Herramientas avanzadas.`, "error");
+      el<HTMLDetailsElement>("#library-tools").open = true;
       void refreshLogList();
     }
     el("#launch-progress").hidden = true;
@@ -1574,6 +1661,12 @@ window.addEventListener("DOMContentLoaded", async () => {
   el("#cancel-launch").addEventListener("click", cancelLaunch);
   el("#kill-game").addEventListener("click", killMinecraft);
   await Promise.allSettled([refreshRuntime(), loadSelectedVersion().then(() => refreshManagedInstances())]);
+  const showSnapshots = el<HTMLInputElement>("#show-snapshots");
+  showSnapshots.checked = localStorage.getItem("aureus.showSnapshots") === "true";
+  showSnapshots.addEventListener("change", () => {
+    localStorage.setItem("aureus.showSnapshots", String(showSnapshots.checked));
+    renderVersionOptions();
+  });
   void loadVersionCatalog();
   window.setInterval(refreshRuntime, 1000);
   el("#run-diagnostics").addEventListener("click", async () => {

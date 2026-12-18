@@ -59,92 +59,107 @@
       </section>
 
       <section class="view" data-view-panel="instances">
-        <div class="library-heading"><div><span class="panel-kicker">BIBLIOTECA</span><h2>Minecraft</h2><p>Selecciona una versión y deja que Aureus prepare todo lo necesario.</p></div><span id="instance-state" class="state-pill">Revisando</span></div>
         <article class="panel library-primary advanced-only">
-          <div class="library-select"><label for="minecraft-version">Versión</label><select id="minecraft-version"><option value="1.21.11">1.21.11 · Predeterminada</option></select><small id="version-compatibility">Pendiente de revisar</small></div>
-          <div class="library-select"><label for="managed-instance">Instancia</label><select id="managed-instance"><option value="">Instancia de la versión</option></select><small id="instance-mode">Revisando contenido</small></div>
+          <div class="library-select"><label for="minecraft-version">Versión</label><select id="minecraft-version"><option value="1.21.11">1.21.11 · Predeterminada</option></select><label class="inline-check"><input id="show-snapshots" type="checkbox" /> Mostrar snapshots y versiones antiguas</label><small id="version-compatibility"></small></div>
+          <div class="library-select"><label for="managed-instance">Instancia</label><select id="managed-instance"><option value="">Instancia de la versión</option></select><small id="instance-mode"></small></div>
           <button class="primary install-action">Preparar</button>
         </article>
         <article class="panel library-summary"><div><span class="panel-kicker">INSTANCIA ACTIVA</span><h3 id="instance-name">Aureus 1.21.11</h3></div><div><span>Ubicación</span><code id="minecraft-path">Buscando…</code></div><button id="open-content" class="secondary">Mods, packs y shaders</button></article>
-        <details class="panel disclosure">
+        <details id="library-tools" class="panel disclosure">
           <summary>Herramientas avanzadas</summary>
-          <p>Administración, recuperación y exportación de la instancia.</p>
+          <p>Administración, recuperación, registros y exportación de la instancia.</p>
           <div class="tool-group"><span class="panel-kicker">MANTENIMIENTO</span><div class="compact-actions"><button id="verify-integrity" class="secondary">Verificar</button><button id="backup-instance" class="secondary">Respaldar</button><button id="restore-instance" class="secondary">Restaurar</button></div></div>
           <div class="tool-group advanced-only"><span class="panel-kicker">GESTIONAR INSTANCIA</span><div class="compact-actions"><button id="duplicate-instance" class="secondary">Duplicar</button><button id="export-instance" class="secondary">Exportar</button><button id="import-instance" class="secondary">Importar</button><button id="delete-instance" class="secondary danger-action">Eliminar</button></div></div>
           <div class="tool-group"><span class="panel-kicker">PROBLEMAS</span><div class="compact-actions"><button id="analyze-crash" class="secondary">Analizar cierre</button></div></div>
+          <div id="log-viewer" class="tool-group log-viewer">
+            <div class="panel-title"><span class="panel-kicker">REGISTROS Y CIERRES</span><div class="actions"><select id="log-file" aria-label="Registro a mostrar"><option value="">Sin registros</option></select><button id="refresh-logs" class="secondary">Actualizar</button><button id="copy-log" class="primary" disabled>Copiar</button></div></div>
+            <p id="log-meta" class="muted-copy">Los tokens de sesión y tu carpeta personal se ocultan antes de mostrar o copiar.</p>
+            <pre id="log-output" class="log-output" tabindex="0" aria-label="Contenido del registro"></pre>
+          </div>
         </details>
         <article id="content-manager" class="panel content-manager" hidden><div class="panel-title"><div><span class="panel-kicker">CONTENIDO INSTALADO</span><h3>Mods, recursos, shaders y datapacks</h3></div><button id="close-content" class="secondary">Cerrar</button></div><div class="content-search advanced-only"><input id="mod-search" type="search" placeholder="Buscar mods compatibles en Modrinth" /><button id="search-mods" class="secondary">Buscar</button></div><div id="mod-search-results" class="content-list advanced-only" hidden></div><div id="content-list" class="content-list"><p class="muted-copy">Preparando inventario…</p></div></article>
         <article id="recovery-result" class="panel recovery-result" hidden></article>
-        <article id="log-viewer" class="panel log-viewer">
-          <div class="panel-title"><div><span class="panel-kicker">REGISTROS</span><h3>Registros y cierres</h3></div><div class="actions"><select id="log-file" aria-label="Registro a mostrar"><option value="">Sin registros</option></select><button id="refresh-logs" class="secondary">Actualizar</button><button id="copy-log" class="primary" disabled>Copiar</button></div></div>
-          <p id="log-meta" class="muted-copy">Los tokens de sesión y tu carpeta personal se ocultan antes de mostrar o copiar.</p>
-          <pre id="log-output" class="log-output" tabindex="0" aria-label="Contenido del registro"></pre>
-        </article>
       </section>
 
       <section class="view" data-view-panel="servers">
-        <div class="library-heading"><div><span class="panel-kicker">SERVIDORES</span><h2>Tus servidores</h2><p>Comprueba si están en línea y entra directo desde Aureus.</p></div><button id="ping-all-servers" class="secondary">Actualizar todos</button></div>
+        <div class="view-toolbar"><button id="ping-all-servers" class="secondary" hidden>Actualizar todos</button><button id="show-server-form" class="primary advanced-only">Añadir servidor</button></div>
         <article id="network-servers" class="panel network-panel" aria-live="polite" hidden></article>
-        <article class="panel server-form advanced-only">
+        <article class="panel advanced-only"><div id="server-list" class="content-list server-list"><p class="muted-copy">Todavía no añadiste servidores.</p></div></article>
+        <article id="server-form-panel" class="panel server-form advanced-only" hidden>
           <form id="server-form" class="server-form-row">
             <div class="library-select"><label for="server-name">Nombre</label><input id="server-name" maxlength="48" placeholder="Mi servidor" /></div>
-            <div class="library-select"><label for="server-address">Dirección</label><input id="server-address" maxlength="260" placeholder="play.ejemplo.net o 1.2.3.4:25565" required /></div>
-            <button class="primary" type="submit">Añadir</button>
+            <div class="library-select"><label for="server-address" title="El ping usa el puerto indicado o 25565. Los servidores que solo publican un registro SRV pueden no responder al ping, pero sí aceptan la entrada directa.">Dirección</label><input id="server-address" maxlength="260" placeholder="play.ejemplo.net o 1.2.3.4:25565" title="El ping usa el puerto indicado o 25565. Los servidores que solo publican un registro SRV pueden no responder al ping, pero sí aceptan la entrada directa." required /></div>
+            <div class="actions"><button id="cancel-server-form" class="secondary" type="button">Cancelar</button><button class="primary" type="submit">Añadir</button></div>
           </form>
-          <small id="server-feedback" class="muted-copy">El ping usa el puerto indicado o 25565. Los servidores que solo publican un registro SRV pueden no responder al ping, pero sí aceptan la entrada directa.</small>
+          <small id="server-feedback" class="muted-copy"></small>
         </article>
-        <article class="panel advanced-only"><div id="server-list" class="content-list server-list"><p class="muted-copy">Todavía no añadiste servidores.</p></div></article>
       </section>
 
       <section class="view" data-view-panel="performance">
-        <div class="section-heading"><div><span class="badge muted">CONFIGURACIÓN LOCAL</span><h2>Rendimiento</h2><p>Ajusta el perfil según tu equipo y prioridad.</p></div><span class="state-pill good">Guardado automático</span></div>
-        <div class="performance-layout">
-          <article class="panel control-panel">
+        <article class="panel performance-layout">
+          <div class="control-panel">
             <label for="profile">Perfil de rendimiento</label>
-            <select id="profile"><option value="custom" selected>Personalizado · 5 GB</option><option value="competitive">Competitivo PvP</option><option value="memory_saver">RAM mínima</option><option value="battery">Modo batería</option><option value="max">Máximo FPS</option><option value="balanced">Equilibrado</option><option value="quality">Calidad visual</option></select>
+            <select id="profile"><option value="custom" selected>Personalizado</option><option value="competitive">Competitivo PvP</option><option value="memory_saver">RAM mínima</option><option value="battery">Modo batería</option><option value="max">Máximo FPS</option><option value="balanced">Equilibrado</option><option value="quality">Calidad visual</option></select>
             <div id="profile-info" class="profile-info"></div>
-            <div class="advanced-setting recommended-profile"><div><strong>Perfil recomendado</strong><small id="hardware-summary">Detectando memoria y procesador…</small></div><button id="recommend-profile" class="secondary">Aplicar</button></div>
-          </article>
-          <article class="panel control-panel">
+            <div class="advanced-setting recommended-profile"><div><strong>Perfil recomendado</strong><small id="hardware-summary">Detectando memoria y procesador…</small></div><button id="recommend-profile" class="secondary" disabled>Aplicar</button></div>
+          </div>
+          <div class="control-panel">
             <div class="label-row"><label for="memory">Memoria asignada</label><output id="memory-value">4 GB</output></div>
             <input id="memory" type="range" min="2" max="16" value="5" />
             <div class="range-labels"><span>2 GB</span><span>16 GB</span></div>
             <p>Más memoria no siempre significa más FPS. Para la mayoría de instalaciones, 4–6 GB es suficiente.</p>
-          </article>
-        </div>
+          </div>
+        </article>
         <article class="panel game-modes">
           <div class="panel-title"><div><span class="panel-kicker">MODOS DE JUEGO</span><h3>HUD y keybinds por modo</h3></div></div>
           <p class="muted-copy">Usar aplica el HUD y los keybinds del modo a esta instancia. Guardar actual copia lo que configuraste dentro del juego para volver a usarlo después.</p>
           <div id="game-mode-list" class="content-list"><p class="muted-copy">Cargando modos…</p></div>
         </article>
-        <article class="panel java-settings">
-          <div class="panel-title"><div><span class="panel-kicker">JAVA DE LA INSTANCIA</span><h3>Ajustes de Java</h3></div><div id="java-presets" class="actions" role="group" aria-label="Presets de Java"></div></div>
-          <p id="java-preset-info" class="muted-copy">Los presets se calculan con la memoria de este equipo y nunca usan más de la mitad.</p>
-          <label for="jvm-args">Argumentos JVM, uno por línea</label>
-          <textarea id="jvm-args" rows="5" spellcheck="false" placeholder="-XX:+UseG1GC"></textarea>
-          <div class="java-actions"><small id="java-feedback" class="muted-copy">Solo se aceptan opciones de rendimiento (-XX:, -Xss, -Xmn). La RAM se ajusta con el control de memoria.</small><button id="save-java" class="primary">Guardar Java</button></div>
-        </article>
-        <article class="panel feature-panel"><div><span class="panel-kicker">INCLUIDO EN EL MOD</span><h3>Herramientas competitivas limpias</h3></div><div class="feature-tags"><span>FPS y frametime</span><span>CPS</span><span>Ping</span><span>Armadura</span><span>Cooldown</span><span>Efectos</span><span>Memoria</span><span>Limitador de partículas</span></div></article>
-        <article class="panel settings-row"><div><span class="panel-kicker">PERFIL PORTÁTIL</span><h3>Compartir configuración</h3><p>Exporta rendimiento, memoria, JVM y HUD sin incluir tu cuenta ni mundos.</p></div><div class="actions"><button id="export-profile" class="secondary">Exportar perfil</button><button id="import-profile" class="secondary">Importar perfil</button></div></article>
-        <article class="panel settings-row"><div><span class="panel-kicker">BENCHMARK REAL</span><h3>FPS, 1% low y memoria durante el juego</h3><p id="benchmark-summary">Juega al menos 20 segundos para crear una medición.</p></div><button id="read-benchmark" class="secondary">Ver resultado</button></article>
-        <article class="panel settings-row"><div><span class="panel-kicker">SISTEMA EN VIVO</span><h3>Consumo y estado térmico</h3><p id="telemetry-summary">Esperando datos del sistema…</p></div><span class="state-pill">Actualización cada 3 s</span></article>
-        <article class="panel settings-row"><div><span class="panel-kicker">IMPACTO DE MODS</span><h3>Carga estimada de la instancia</h3><p id="mod-impact-summary">Compara tamaño, cantidad y componentes visuales con métricas reales.</p></div><button id="analyze-mod-impact" class="secondary">Analizar</button></article>
-        <article class="panel benchmark-ab">
-          <div class="panel-title"><div><span class="panel-kicker">ANTES Y DESPUÉS</span><h3>Comparar mediciones de FPS</h3></div></div>
-          <p class="muted-copy">Juega 30 s o más y guarda la medición. Cambia mods, Java o modo, vuelve al mismo lugar, juega otra vez, guarda y compara.</p>
-          <form id="benchmark-form" class="server-form-row">
-            <div class="library-select"><label for="benchmark-label">Nombre de la medición</label><input id="benchmark-label" maxlength="48" placeholder="Antes de quitar shaders" /></div>
-            <div></div>
-            <button id="save-baseline" class="primary" type="submit">Guardar medición</button>
-          </form>
-          <div class="benchmark-pickers">
-            <div class="library-select"><label for="benchmark-before">Antes</label><select id="benchmark-before"></select></div>
-            <div class="library-select"><label for="benchmark-after">Después</label><select id="benchmark-after"></select></div>
-            <button id="compare-benchmark" class="secondary">Comparar</button>
+        <details id="performance-advanced" class="panel disclosure">
+          <summary>Avanzado</summary>
+          <p>Java, mediciones de FPS y opciones para quien quiere afinar más.</p>
+          <div class="tool-group java-settings">
+            <div class="panel-title"><span class="panel-kicker">JAVA DE LA INSTANCIA</span><div id="java-presets" class="actions" role="group" aria-label="Presets de argumentos de Java"></div></div>
+            <p id="java-preset-info" class="muted-copy">Los presets cambian solo los argumentos de Java. La memoria se ajusta arriba, en Memoria asignada.</p>
+            <label for="jvm-args">Argumentos JVM, uno por línea</label>
+            <textarea id="jvm-args" rows="5" spellcheck="false" placeholder="-XX:+UseG1GC"></textarea>
+            <div class="java-actions"><small id="java-feedback" class="muted-copy">Se guardan al salir del cuadro. Solo se aceptan opciones de rendimiento (-XX:, -Xss, -Xmn).</small></div>
           </div>
-          <div id="benchmark-comparison" class="benchmark-result muted-copy">Guarda al menos dos mediciones para compararlas.</div>
-        </article>
-        <article class="panel performance-bundle advanced-only"><div><span class="panel-kicker">STACK VERIFICADO · 1.21.11</span><h3>Optimización adicional</h3><p>Debugify y FPSFlow se incluyen en la preparación normal. Los experimentales permanecen apagados hasta que los autorices.</p></div><div class="experimental-mods"><label><input id="enable-bura" type="checkbox" /> Bura · chunks/FPS (alpha)</label><label><input id="enable-rhenium" type="checkbox" /> Rhenium · granjas/entidades</label><button id="apply-performance-mods" class="secondary">Aplicar selección</button></div></article>
+          <div class="tool-group benchmark-ab">
+            <span class="panel-kicker">MEDICIONES DE FPS</span>
+            <div class="advanced-setting"><div><strong>Última partida</strong><small id="benchmark-summary">Juega al menos 20 segundos para crear una medición.</small></div><button id="read-benchmark" class="secondary">Ver resultado</button></div>
+            <p class="muted-copy">Para comparar: guarda la medición con un nombre, cambia mods, Java o modo, juega otra vez en el mismo lugar, guarda y compara.</p>
+            <form id="benchmark-form" class="server-form-row">
+              <div class="library-select"><label for="benchmark-label">Nombre de la medición</label><input id="benchmark-label" maxlength="48" placeholder="Antes de quitar shaders" /></div>
+              <div></div>
+              <button id="save-baseline" class="primary" type="submit">Guardar medición</button>
+            </form>
+            <div class="benchmark-pickers">
+              <div class="library-select"><label for="benchmark-before">Antes</label><select id="benchmark-before"></select></div>
+              <div class="library-select"><label for="benchmark-after">Después</label><select id="benchmark-after"></select></div>
+              <button id="compare-benchmark" class="secondary">Comparar</button>
+            </div>
+            <div id="benchmark-comparison" class="benchmark-result muted-copy">Guarda al menos dos mediciones para compararlas.</div>
+          </div>
+          <div class="tool-group">
+            <span class="panel-kicker">INSTANCIA Y EQUIPO</span>
+            <div class="advanced-setting"><div><strong>Carga de mods</strong><small id="mod-impact-summary">Compara tamaño, cantidad y componentes visuales con métricas reales.</small></div><button id="analyze-mod-impact" class="secondary">Analizar</button></div>
+            <div class="advanced-setting"><div><strong>Consumo de Minecraft</strong><small id="telemetry-summary">Abre esta sección mientras juegas para ver la memoria y el CPU que usa Minecraft.</small></div></div>
+          </div>
+          <div class="tool-group performance-bundle advanced-only">
+            <span class="panel-kicker">OPTIMIZACIÓN EXPERIMENTAL · 1.21.11</span>
+            <p class="muted-copy">Debugify y FPSFlow se incluyen en la preparación normal. Los experimentales permanecen apagados hasta que los instales aquí.</p>
+            <div class="experimental-mods"><label><input id="enable-bura" type="checkbox" /> Bura · chunks/FPS (alpha)</label><label><input id="enable-rhenium" type="checkbox" /> Rhenium · granjas/entidades</label><button id="apply-performance-mods" class="secondary">Instalar seleccionados</button></div>
+          </div>
+          <div class="tool-group">
+            <span class="panel-kicker">PERFIL PORTÁTIL</span>
+            <div class="advanced-setting"><div><strong>Compartir configuración</strong><small>Exporta rendimiento, memoria, JVM y HUD sin incluir tu cuenta ni mundos.</small></div><div class="actions"><button id="export-profile" class="secondary">Exportar perfil</button><button id="import-profile" class="secondary">Importar perfil</button></div></div>
+          </div>
+          <div class="tool-group feature-list">
+            <span class="panel-kicker">INCLUIDO EN EL MOD</span>
+            <div class="feature-tags"><span>FPS y frametime</span><span>CPS</span><span>Ping</span><span>Armadura</span><span>Cooldown</span><span>Efectos</span><span>Memoria</span><span>Limitador de partículas</span></div>
+          </div>
+        </details>
       </section>
 
 
