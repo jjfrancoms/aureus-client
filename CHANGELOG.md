@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+- Arregla 6 controles que fallaban o engañaban al jugador.
+- Ajustes más claros: aviso de Minecraft con "Preparar ahora", opciones de Discord solo cuando se pueden usar, y botones de Discord y GitHub arriba. La flecha de actualización solo aparece cuando hay una versión nueva.
+- Biblioteca, Servidores y Rendimiento con un solo título por pantalla: versiones estables por defecto (snapshots con un interruptor), Registros dentro de Herramientas avanzadas, lista de servidores antes del formulario, un solo control de RAM y el resto de Rendimiento plegado en "Avanzado".
+- La lectura de consumo y la detección del equipo ya no congelan la ventana.
+- Los checks de macOS ya no se quedan sin Mac.
+
 ## 0.4.1
 
 - Activa la red de servidores: el launcher trae la clave pública con la que verifica la lista firmada de tus servidores.
