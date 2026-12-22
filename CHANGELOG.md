@@ -1,5 +1,9 @@
 # Changelog
 
+## Sin publicar
+
+- Se quita el resource pack Better Default que el launcher instalaba y activaba solo: no tenía licencia que permitiera redistribuirlo. Las instancias nuevas abren con las texturas normales de Minecraft. Quien ya lo tenía lo conserva, porque el launcher no borra archivos.
+
 ## 0.4.3
 
 - Nueva pantalla de Inicio: barra lateral de iconos (instancia arriba; configuración y perfil abajo), título centrado y PLAY grande.
