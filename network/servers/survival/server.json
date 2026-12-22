@@ -1,0 +1,28 @@
+{
+  "address": "aternos.me",
+  "branding": {
+    "accent": null,
+    "background": null,
+    "logo": null
+  },
+  "description": "",
+  "exclusiveMods": true,
+  "includeAureusMod": true,
+  "loader": {
+    "type": "fabric",
+    "version": "0.19.3"
+  },
+  "memory": {
+    "minimumMb": 4096,
+    "recommendedMb": 6144
+  },
+  "minecraft": "1.21.11",
+  "modrinth": [
+    {
+      "project": "fabric-api",
+      "version": "latest"
+    }
+  ],
+  "name": "server prueba",
+  "news": []
+}
