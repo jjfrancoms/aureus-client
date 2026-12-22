@@ -8,6 +8,8 @@ El inicio de sesión abre el navegador del sistema y utiliza Microsoft OAuth Aut
 
 Para validar la propiedad y obtener el perfil público del jugador, el launcher se comunica directamente con los servicios oficiales de Microsoft, Xbox Live, XSTS y Minecraft. Esos servicios se rigen por sus propias políticas de privacidad.
 
+Para mostrar la cabeza del personaje en el avatar, el launcher descarga la skin pública de cada cuenta guardada desde los servidores oficiales de Mojang (`sessionserver.mojang.com` y `textures.minecraft.net`), sin enviar tokens. La imagen resultante se guarda en el almacenamiento local del launcher.
+
 Este proyecto está en desarrollo. No introduzcas credenciales en ninguna ventana que no pertenezca al dominio oficial de Microsoft.
 
 ## Datos, conservación y eliminación

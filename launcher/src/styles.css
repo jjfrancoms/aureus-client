@@ -1787,3 +1787,11 @@ details.card > summary.card-head { font-size: inherit; font-weight: 400; color: 
 #cancel-launch .icon { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { #launch-progress-bar { transition: none; } }
 #cancel-launch { margin: 0; }
+
+/* Cabeza 3D de la skin en los avatares de cuenta; la inicial queda como texto oculto. */
+.has-head {
+  color: transparent !important;
+  background-size: 84% !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+}

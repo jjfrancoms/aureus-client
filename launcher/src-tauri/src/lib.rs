@@ -478,6 +478,75 @@ async fn upload_minecraft_skin(
     }
 }
 
+/// Descarga la skin que la cuenta tiene puesta en Minecraft (la del perfil
+/// de Mojang), para dibujar su cabeza en el avatar. No necesita sesión: el
+/// servidor de sesiones de Mojang publica la textura de cualquier perfil.
+#[tauri::command]
+async fn minecraft_skin_texture(uuid: String) -> Result<Vec<u8>, String> {
+    let id: String = uuid.chars().filter(|c| *c != '-').collect();
+    if id.len() != 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("UUID de cuenta no válido".into());
+    }
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("Aureus-Launcher/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let profile: serde_json::Value = client
+        .get(format!(
+            "https://sessionserver.mojang.com/session/minecraft/profile/{id}"
+        ))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?
+        .json()
+        .await
+        .map_err(|error| error.to_string())?;
+    let encoded = profile["properties"]
+        .as_array()
+        .and_then(|properties| {
+            properties
+                .iter()
+                .find(|property| property["name"] == "textures")
+        })
+        .and_then(|property| property["value"].as_str())
+        .ok_or("El perfil no trae texturas")?;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|error| error.to_string())?;
+    let textures: serde_json::Value =
+        serde_json::from_slice(&decoded).map_err(|error| error.to_string())?;
+    let url = textures["textures"]["SKIN"]["url"]
+        .as_str()
+        .ok_or("La cuenta usa la skin por defecto")?;
+    // Solo se acepta el servidor oficial de texturas de Minecraft.
+    let path = url
+        .strip_prefix("http://textures.minecraft.net/texture/")
+        .or_else(|| url.strip_prefix("https://textures.minecraft.net/texture/"))
+        .filter(|hash| !hash.is_empty() && hash.chars().all(|c| c.is_ascii_alphanumeric()))
+        .ok_or("La skin viene de un servidor no oficial")?;
+    let png = client
+        .get(format!("https://textures.minecraft.net/texture/{path}"))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?
+        .bytes()
+        .await
+        .map_err(|error| error.to_string())?;
+    if png.len() > 1_048_576 {
+        return Err("La skin descargada es demasiado grande".into());
+    }
+    match png_dimensions(&png) {
+        Some((64, 64)) | Some((64, 32)) => Ok(png.to_vec()),
+        _ => Err("La skin descargada no es un PNG válido de 64×64 o 64×32".into()),
+    }
+}
+
 #[tauri::command]
 fn logout_minecraft_account(auth: State<'_, AuthState>) -> Result<String, String> {
     *auth
@@ -2161,6 +2230,7 @@ pub fn run() {
             remove_minecraft_account,
             logout_minecraft_account,
             upload_minecraft_skin,
+            minecraft_skin_texture,
             check_launcher_update,
             select_managed_instance,
             network::network_overview,
