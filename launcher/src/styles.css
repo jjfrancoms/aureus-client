@@ -1820,3 +1820,11 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .skin-viewer { position: absolute; inset: 8%; width: 84%; height: 84%; object-fit: contain; image-rendering: pixelated; cursor: grab; touch-action: none; border-radius: inherit; }
 .skin-viewer.dragging { cursor: grabbing; }
 .skin-viewer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Owner en dos columnas; en ventanas angostas vuelve a una sola. */
+.owner-columns { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.owner-column { display: grid; gap: 14px; min-width: 0; }
+.owner-column .settings-row { flex-wrap: wrap; }
+.owner-column .owner-cover .card-head { flex-wrap: wrap; }
+.owner-list .content-entry > div:first-child { display: grid; gap: 3px; min-width: 0; }
+@media (max-width: 1100px) { .owner-columns { grid-template-columns: minmax(0, 1fr); } }
