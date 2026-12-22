@@ -21,6 +21,8 @@ const KEYRING_ACCOUNT: &str = "github-token";
 const NETWORK_DIR: &str = "network";
 const WORKFLOW_FILE: &str = "network.yml";
 const MAX_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+/// Un fondo en video (MP4 o WebM) puede pesar más que una imagen.
+const MAX_VIDEO_BYTES: usize = 10 * 1024 * 1024;
 const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_UPLOAD_BYTES: usize = 95 * 1024 * 1024;
 const MANAGED_ROOTS: [&str; 4] = ["mods", "config", "resourcepacks", "shaderpacks"];
@@ -372,11 +374,18 @@ pub async fn owner_load() -> Result<OwnerNetwork, String> {
     })
 }
 
+/// Logo y fondo: imágenes (también GIF y WebP animado) o video para el fondo.
 fn is_image(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [".png", ".jpg", ".jpeg", ".webp"]
+    [".png", ".jpg", ".jpeg", ".webp", ".gif"]
         .iter()
         .any(|ext| lower.ends_with(ext))
+        || is_video(name)
+}
+
+fn is_video(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".mp4") || lower.ends_with(".webm")
 }
 
 fn is_placeholder(inner: &str) -> bool {
@@ -514,7 +523,11 @@ pub fn validate_request(request: &OwnerPublishRequest) -> Result<(), String> {
         validate_upload_path(&upload.path)?;
         let size = upload.content_base64.len() / 4 * 3;
         let limit = if upload.path.contains("/branding/") || upload.path.starts_with("branding/") {
-            MAX_IMAGE_BYTES
+            if is_video(&upload.path) {
+                MAX_VIDEO_BYTES
+            } else {
+                MAX_IMAGE_BYTES
+            }
         } else {
             MAX_FILE_BYTES
         };

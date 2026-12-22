@@ -50,8 +50,11 @@ network/network.json                     ├─► calcula SHA-512 y tamaño de 
    Aureus compilada con ella: publica una nueva versión del launcher después de este paso.
 
 4. **Nombre, color y noticias de la red.** Edita `network/network.json`. Para el logo y
-   el fondo, pon las imágenes en `network/branding/` (PNG, JPG o WebP, hasta 2 MB) y
-   escribe su ruta, por ejemplo `"logo": "branding/logo.png"`.
+   el fondo, pon los archivos en `network/branding/` y escribe su ruta, por ejemplo
+   `"logo": "branding/logo.png"`. El logo es una imagen fija (PNG, JPG o WebP, hasta
+   2 MB). El fondo también puede ser GIF o WebP animado (hasta 2 MB) o un video MP4 o
+   WebM en bucle (hasta 10 MB); el video no tiene sonido y se pausa mientras se juega o
+   si el jugador activa «Reducir animaciones».
 
 ## Desde el panel de owner (recomendado)
 
