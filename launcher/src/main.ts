@@ -1964,7 +1964,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   bindPreference("#reduce-motion", "aureus.reduceMotion", false, on => document.documentElement.classList.toggle("reduce-motion", on));
 
   // La etiqueta de versión toma la del launcher instalado, no un texto fijo.
-  void getVersion().then(version => { el("#launcher-version").textContent = `v${version}`; }).catch(() => undefined);
+  void getVersion().then(version => {
+    el("#launcher-version").textContent = `v${version}`;
+    el("#launcher-about-version").textContent = `Launcher ${version}`;
+  }).catch(() => undefined);
 
   const updateCheck = el<HTMLInputElement>("#update-check");
   updateCheck.checked = localStorage.getItem("aureus.updateCheck") !== "false";
