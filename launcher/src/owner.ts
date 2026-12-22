@@ -172,12 +172,24 @@ function resetDraft() {
   deleted = new Set(); uploads = new Map(); removed = new Set(); editing = null;
 }
 
+// «Personalizar portada» vive en index.html. En la vista de la red se coloca en
+// la columna derecha; en las demás vuelve encima del panel para no perderse.
+let coverCard: HTMLElement | null = null;
+function parkCover() {
+  coverCard ??= document.querySelector<HTMLElement>(".owner-cover");
+  if (coverCard) el("#owner-root").before(coverCard);
+}
+function setOwnerRoot(...children: Node[]) {
+  parkCover();
+  el("#owner-root").replaceChildren(...children);
+}
+
 export async function loadOwnerPanel(force = false) {
   if (!status.connected) { renderDisconnected(); return; }
   if (original && !force) { render(); return; }
   if (loading) return;
   loading = true;
-  el("#owner-root").replaceChildren(h("p", { class: "muted-copy", text: "Leyendo tu red desde GitHub…" }));
+  setOwnerRoot(h("p", { class: "muted-copy", text: "Leyendo tu red desde GitHub…" }));
   try {
     original = await invoke<OwnerNetwork>("owner_load");
     network = clone(original.network);
@@ -187,14 +199,14 @@ export async function loadOwnerPanel(force = false) {
     resetDraft();
     render();
   } catch (error) {
-    el("#owner-root").replaceChildren(h("article", { class: "panel" }, titleBlock("OWNER", "No se pudo leer tu red"), h("p", { class: "muted-copy", text: String(error) }), button("Reintentar", "secondary", () => void loadOwnerPanel(true))));
+    setOwnerRoot(h("article", { class: "panel" }, titleBlock("OWNER", "No se pudo leer tu red"), h("p", { class: "muted-copy", text: String(error) }), button("Reintentar", "secondary", () => void loadOwnerPanel(true))));
   } finally {
     loading = false;
   }
 }
 
 function renderDisconnected() {
-  el("#owner-root").replaceChildren(h("article", { class: "panel settings-row" },
+  setOwnerRoot(h("article", { class: "panel settings-row" },
     h("div", {}, kicker("OWNER"), h("h3", { text: "Conecta tu GitHub" }), h("p", { text: "El panel de owner necesita acceso a tu repositorio para editar y publicar tu red." })),
     button("Conectar GitHub", "primary", openTokenDialog)));
 }
@@ -292,7 +304,13 @@ function render() {
     h("div", {}, kicker("CUENTA DE GITHUB"), h("h3", { text: status.login ?? "" }), h("p", { text: `Acceso guardado en el llavero del sistema. Solo se usa para ${status.repository}.` })),
     button("Desconectar", "secondary", () => void disconnect()));
 
-  root.replaceChildren(heading, red, serversCard, newsCard, lastCard, account);
+  coverCard ??= document.querySelector<HTMLElement>(".owner-cover");
+  // Dos columnas: a la izquierda lo que ven los jugadores (nombre, apariencia y
+  // noticias); a la derecha servidores, portada de este equipo y la cuenta.
+  const columns = h("div", { class: "owner-columns" },
+    h("div", { class: "owner-column" }, red, newsCard),
+    h("div", { class: "owner-column" }, serversCard, coverCard, lastCard, account));
+  root.replaceChildren(heading, columns);
 }
 
 function refreshPending() {
@@ -529,6 +547,7 @@ function renderEditor() {
       render();
     }));
 
+  parkCover();
   root.replaceChildren(back, heading, general, memory, mods, files, look, newsCard, ...(unsaved ? [] : [danger]));
 }
 

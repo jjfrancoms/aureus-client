@@ -1820,3 +1820,31 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .skin-viewer { position: absolute; inset: 8%; width: 84%; height: 84%; object-fit: contain; image-rendering: pixelated; cursor: grab; touch-action: none; border-radius: inherit; }
 .skin-viewer.dragging { cursor: grabbing; }
 .skin-viewer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Owner en dos columnas; en ventanas angostas vuelve a una sola. */
+.owner-columns { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.owner-column { display: grid; gap: 14px; min-width: 0; }
+.owner-column .settings-row { flex-wrap: wrap; }
+.owner-column .owner-cover .card-head { flex-wrap: wrap; }
+.owner-list .content-entry > div:first-child { display: grid; gap: 3px; min-width: 0; }
+@media (max-width: 1199px) { .owner-columns { grid-template-columns: minmax(0, 1fr); } }
+
+/* Pestañas largas en dos columnas cuando la ventana es ancha; en ventanas
+   más angostas las columnas se apilan y queda una sola, como antes. */
+.view-columns { display: grid; gap: 12px; align-items: start; }
+.view-column { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.view-column > * { margin: 0 !important; }
+.view-column:empty { display: none; }
+@media (min-width: 1200px) {
+  .view-columns { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+}
+/* Desde 1240 px «← Inicio» va a la izquierda del contenido: se le deja sitio. */
+@media (min-width: 1240px) {
+  body:not(.home-active) main { padding-inline: max(140px, calc((100% - 1240px) / 2)); }
+}
+/* En una columna angosta, los controles de una fila bajan debajo del texto. */
+.view-column { container-type: inline-size; }
+@container (max-width: 620px) {
+  .card-row:has(.card-controls > :nth-child(3)), .card-row.log-viewer { grid-template-columns: 20px minmax(0, 1fr); }
+  .card-row:has(.card-controls > :nth-child(3)) > .card-controls, .card-row.log-viewer > .card-controls { grid-column: 2; justify-content: flex-start; }
+}
