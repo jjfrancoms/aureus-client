@@ -36,9 +36,6 @@ const MOD_BYTES: &[u8] = include_bytes!("../../../outputs/aureus-client-minecraf
 const FABRIC_API_FILE_NAME: &str = "fabric-api-0.141.6+1.21.11.jar";
 const FABRIC_INSTALLER_BYTES: &[u8] = include_bytes!("../../../outputs/fabric-installer-1.1.2.jar");
 const FABRIC_PROFILE: &str = "fabric-loader-0.19.3-1.21.11";
-const DEFAULT_RESOURCE_PACK_NAME: &str = "better-default-1.21.11.zip";
-const DEFAULT_RESOURCE_PACK_BYTES: &[u8] =
-    include_bytes!("../resources/better-default-1.21.11.zip");
 
 #[cfg(target_os = "windows")]
 fn hidden_windows_command(program: &str) -> std::process::Command {
@@ -926,7 +923,6 @@ async fn install_selected_version(
                 fs::write(instance_dir.join("mods").join(MOD_FILE_NAME), MOD_BYTES)
                     .map_err(|error| error.to_string())?;
                 mod_count += 1;
-                ensure_default_resource_pack(&instance_dir)?;
             }
         }
     }
@@ -1420,47 +1416,6 @@ fn library_path_from_name(root: &std::path::Path, name: &str) -> Option<PathBuf>
     )
 }
 
-fn ensure_default_resource_pack(minecraft: &std::path::Path) -> Result<(), String> {
-    let resourcepacks = minecraft.join("resourcepacks");
-    fs::create_dir_all(&resourcepacks).map_err(|error| error.to_string())?;
-    let pack = resourcepacks.join(DEFAULT_RESOURCE_PACK_NAME);
-    if pack.exists() || resourcepacks.join(format!("{DEFAULT_RESOURCE_PACK_NAME}.disabled")).exists() {
-        // Ya se instaló antes: respeta si el usuario lo desactivó.
-        return Ok(());
-    }
-    fs::write(&pack, DEFAULT_RESOURCE_PACK_BYTES).map_err(|error| error.to_string())?;
-    let options_path = minecraft.join("options.txt");
-    let contents = fs::read_to_string(&options_path).unwrap_or_default();
-    let pack_id = format!("file/{DEFAULT_RESOURCE_PACK_NAME}");
-    let mut found = false;
-    let mut lines: Vec<String> = contents
-        .lines()
-        .map(|line| {
-            if line.starts_with("resourcePacks:") {
-                found = true;
-                let mut packs: Vec<String> =
-                    serde_json::from_str(line.strip_prefix("resourcePacks:").unwrap_or("[]"))
-                        .unwrap_or_default();
-                packs.retain(|value| value != &pack_id);
-                packs.insert(0, pack_id.clone());
-                format!(
-                    "resourcePacks:{}",
-                    serde_json::to_string(&packs).unwrap_or_else(|_| "[]".into())
-                )
-            } else {
-                line.to_string()
-            }
-        })
-        .collect();
-    if !found {
-        lines.push(format!(
-            "resourcePacks:{}",
-            serde_json::to_string(&vec![pack_id]).map_err(|error| error.to_string())?
-        ));
-    }
-    fs::write(options_path, format!("{}\n", lines.join("\n"))).map_err(|error| error.to_string())
-}
-
 fn replace_launch_tokens(
     value: &str,
     descriptor: &InstanceDescriptor,
@@ -1565,10 +1520,6 @@ fn launch_selected_minecraft(
     let instance_dir = aureus_data_directory()?
         .join("instances-data")
         .join(&instance_id);
-    // En los servidores de la red los packs los decide el owner.
-    if version == MINECRAFT_VERSION && !network::is_server_instance(&instance_id) {
-        ensure_default_resource_pack(&instance_dir)?;
-    }
     let descriptor: InstanceDescriptor = serde_json::from_slice(
         &fs::read(instance_dir.join("aureus-instance.json"))
             .map_err(|_| "Prepara esta versión antes de jugar")?,
