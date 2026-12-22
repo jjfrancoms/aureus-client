@@ -27,6 +27,7 @@ pub mod network;
 pub mod owner;
 pub mod professional;
 pub mod servers;
+pub mod servers_dat;
 pub mod version_manager;
 
 const CLIENT_ID: &str = "c7d2ee0d-7dda-4de0-8e45-198e287ddc8b";
@@ -1232,6 +1233,28 @@ async fn sync_network_server(
         &progress,
     )
     .await?;
+    // Los servidores oficiales de la misma versión aparecen en «Multijugador».
+    // Si el owner publica su propio servers.dat, se respeta el suyo.
+    if !manifest.files.iter().any(|file| file.path == "servers.dat") {
+        let mut official = vec![&entry];
+        official.extend(
+            loaded
+                .index
+                .servers
+                .iter()
+                .filter(|server| server.id != entry.id && server.minecraft == version),
+        );
+        let official: Vec<servers_dat::OfficialServer> = official
+            .into_iter()
+            .map(|server| servers_dat::OfficialServer {
+                name: server.name.clone(),
+                address: server.address.clone(),
+            })
+            .collect();
+        if let Err(error) = servers_dat::sync(&instance_dir, &official) {
+            eprintln!("No se actualizó la lista de Multijugador: {error}");
+        }
+    }
     descriptor["modCount"] = serde_json::json!(manifest
         .files
         .iter()
