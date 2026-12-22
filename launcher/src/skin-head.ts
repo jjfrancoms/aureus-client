@@ -1,7 +1,6 @@
-// Dibuja el personaje en 3D (vista en ángulo) a partir de su skin: la cabeza
-// para el avatar y el cuerpo completo para la vista previa de la cuenta. Se
-// pinta una sola vez en un canvas y se guarda como imagen, así que no necesita
-// WebGL ni librerías: solo transformaciones afines del canvas 2D.
+// Dibuja el personaje en 3D a partir de su skin: la cabeza para el avatar y el
+// cuerpo completo, que se puede girar, para la vista previa de la cuenta. No
+// necesita WebGL ni librerías: solo transformaciones afines del canvas 2D.
 
 type Vec3 = [number, number, number];
 type Rect = [number, number, number, number]; // x, y, ancho, alto en la plantilla de skin
@@ -82,17 +81,19 @@ function looksSlim(image: HTMLImageElement): boolean {
   return true;
 }
 
-function renderModel(image: HTMLImageElement, parts: Part[], camera: Camera): string {
-  const cosY = Math.cos(camera.yaw), sinY = Math.sin(camera.yaw);
-  const cosP = Math.cos(camera.pitch), sinP = Math.sin(camera.pitch);
+type Quad = { tex: Rect; points: [number, number][]; visible: boolean };
+type Placed = { depth: number; base: Quad[]; overlay: Quad[] };
+type Bounds = { minX: number; minY: number; width: number; height: number };
+
+// Coloca cada pieza con su pose y la proyecta según la cámara, de atrás hacia delante.
+function project(parts: Part[], yaw: number, pitch: number): Placed[] {
+  const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+  const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
   const view = ([x, y, z]: Vec3): Vec3 => {
     const x1 = x * cosY + z * sinY;
     const z1 = -x * sinY + z * cosY;
     return [x1, y * cosP - z1 * sinP, y * sinP + z1 * cosP];
   };
-
-  type Quad = { tex: Rect; points: [number, number][]; visible: boolean };
-  type Placed = { depth: number; base: Quad[]; overlay: Quad[] };
 
   const place = (part: Part): Placed => {
     const pivot = part.pivot ?? [0, 0, 0];
@@ -120,23 +121,34 @@ function renderModel(image: HTMLImageElement, parts: Part[], camera: Camera): st
     return { depth: view(pose(center))[2], base: quads(part.base), overlay: part.overlay ? quads(part.overlay) : [] };
   };
 
-  const placed = parts.map(place).sort((a, b) => a.depth - b.depth);
-  const all = placed.flatMap(part => [...part.base, ...part.overlay]).flatMap(quad => quad.points);
+  return parts.map(place).sort((a, b) => a.depth - b.depth);
+}
+
+function boundsOf(placed: Placed[][], square: boolean): Bounds {
+  const all = placed.flat().flatMap(part => [...part.base, ...part.overlay]).flatMap(quad => quad.points);
   const pad = 0.5;
   const minX = Math.min(...all.map(p => p[0])) - pad, minY = Math.min(...all.map(p => p[1])) - pad;
   let width = Math.max(...all.map(p => p[0])) - minX + pad;
   let height = Math.max(...all.map(p => p[1])) - minY + pad;
-  if (camera.square) width = height = Math.max(width, height);
+  if (square) {
+    // Se centra el contenido en el cuadrado.
+    const side = Math.max(width, height);
+    return { minX: minX - (side - width) / 2, minY: minY - (side - height) / 2, width: side, height: side };
+  }
+  return { minX, minY, width, height };
+}
 
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(width * camera.texel);
-  canvas.height = Math.ceil(height * camera.texel);
+function paint(canvas: HTMLCanvasElement, image: HTMLImageElement, placed: Placed[], bounds: Bounds, texel: number) {
+  const width = Math.ceil(bounds.width * texel), height = Math.ceil(bounds.height * texel);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("No se pudo crear el lienzo");
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, width, height);
   context.imageSmoothingEnabled = false;
-
   const draw = ({ tex: [tx, ty, tw, th], points }: Quad) => {
-    const [[ox, oy], [ux, uy], [vx, vy]] = points.map(([x, y]) => [(x - minX) * camera.texel, (y - minY) * camera.texel]);
+    const [[ox, oy], [ux, uy], [vx, vy]] = points.map(([x, y]) => [(x - bounds.minX) * texel, (y - bounds.minY) * texel]);
     context.setTransform((ux - ox) / tw, (uy - oy) / tw, (vx - ox) / th, (vy - oy) / th, ox, oy);
     context.drawImage(image, tx, ty, tw, th, 0, 0, tw, th);
   };
@@ -147,6 +159,12 @@ function renderModel(image: HTMLImageElement, parts: Part[], camera: Camera): st
     part.overlay.filter(quad => quad.visible).forEach(draw);
   }
   context.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+function renderModel(image: HTMLImageElement, parts: Part[], camera: Camera): string {
+  const placed = project(parts, camera.yaw, camera.pitch);
+  const canvas = document.createElement("canvas");
+  paint(canvas, image, placed, boundsOf([placed], camera.square), camera.texel);
   return canvas.toDataURL("image/png");
 }
 
@@ -161,14 +179,10 @@ export async function renderSkinHead(png: Blob): Promise<string> {
   return renderModel(image, [part], { yaw: deg(-35), pitch: deg(22), texel: 12, square: true });
 }
 
-/**
- * Devuelve el personaje completo en 3D (data URL), con una pose de paso suave.
- * Sin `slim` se deduce de la skin si usa brazos delgados (modelo Alex).
- */
-export async function renderSkinBody(png: Blob, slim?: boolean): Promise<string> {
-  const image = await loadValidSkin(png);
+// El personaje completo con una pose de paso suave.
+function bodyParts(image: HTMLImageElement, slim: boolean): Part[] {
   const modern = image.naturalHeight === 64;
-  const arm = (slim ?? looksSlim(image)) ? 3 : 4;
+  const arm = slim ? 3 : 4;
   // Las skins antiguas no traen brazo ni pierna izquierdos ni capas exteriores del cuerpo.
   const layer = (box: Box, uv: [number, number], inflate = 0.25): Box | undefined =>
     modern ? { ...box, uv, inflate } : undefined;
@@ -181,7 +195,7 @@ export async function renderSkinBody(png: Blob, slim?: boolean): Promise<string>
   const rightLeg = limb([-4, 0, -2], 4, [0, 16], [0, 16]);
   const leftLeg = limb([0, 0, -2], 4, [16, 48], [0, 16]);
 
-  const parts: Part[] = [
+  return [
     { base: headBox(), overlay: hatIsUsable(image) ? hatBox() : undefined },
     { base: body, overlay: layer(body, [16, 32]) },
     { base: rightArm, overlay: layer(rightArm, [40, 32]), pivot: [-4 - arm / 2, 22, 0], rotX: deg(-12), rotZ: deg(-5) },
@@ -189,7 +203,123 @@ export async function renderSkinBody(png: Blob, slim?: boolean): Promise<string>
     { base: rightLeg, overlay: layer(rightLeg, [0, 32]), pivot: [-2, 12, 0], rotX: deg(10) },
     { base: leftLeg, overlay: layer(leftLeg, [0, 48]), pivot: [2, 12, 0], rotX: deg(-10) },
   ];
-  return renderModel(image, parts, { yaw: deg(-28), pitch: deg(10), texel: 14, square: false });
+}
+
+const BODY_YAW = deg(-28);
+const BODY_PITCH = deg(10);
+const BODY_TEXEL = 14;
+
+/**
+ * Devuelve el personaje completo en 3D (data URL).
+ * Sin `slim` se deduce de la skin si usa brazos delgados (modelo Alex).
+ */
+export async function renderSkinBody(png: Blob, slim?: boolean): Promise<string> {
+  const image = await loadValidSkin(png);
+  return renderModel(image, bodyParts(image, slim ?? looksSlim(image)), { yaw: BODY_YAW, pitch: BODY_PITCH, texel: BODY_TEXEL, square: false });
+}
+
+/** Indica si la skin parece de brazos delgados (modelo Alex). */
+export async function skinLooksSlim(png: Blob): Promise<boolean> {
+  return looksSlim(await loadValidSkin(png));
+}
+
+/**
+ * Personaje que se gira con el puntero (o con las flechas del teclado)
+ * alrededor del eje vertical. Se dibuja en un canvas dentro de `host`.
+ */
+export class SkinViewer {
+  readonly canvas = document.createElement("canvas");
+  private image: HTMLImageElement | null = null;
+  private slim = false;
+  private yaw = BODY_YAW;
+  private parts: Part[] = [];
+  private bounds: Bounds | null = null;
+  private frame = 0;
+  private dragX: number | null = null;
+  private loads = 0;
+
+  constructor(host: HTMLElement) {
+    this.canvas.className = "skin-viewer";
+    this.canvas.hidden = true;
+    this.canvas.tabIndex = 0;
+    this.canvas.setAttribute("role", "img");
+    this.canvas.setAttribute("aria-label", "Vista 3D de la skin. Arrastra o usa las flechas para girarla.");
+    this.canvas.title = "Arrastra para girar · doble clic para volver al frente";
+    host.append(this.canvas);
+    this.canvas.addEventListener("pointerdown", event => {
+      this.dragX = event.clientX;
+      this.canvas.setPointerCapture(event.pointerId);
+      this.canvas.classList.add("dragging");
+    });
+    this.canvas.addEventListener("pointermove", event => {
+      if (this.dragX === null) return;
+      this.rotate((event.clientX - this.dragX) * 0.012);
+      this.dragX = event.clientX;
+    });
+    const stop = () => { this.dragX = null; this.canvas.classList.remove("dragging"); };
+    this.canvas.addEventListener("pointerup", stop);
+    this.canvas.addEventListener("pointercancel", stop);
+    this.canvas.addEventListener("dblclick", () => { this.yaw = BODY_YAW; this.schedule(); });
+    this.canvas.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        this.rotate(deg(event.key === "ArrowLeft" ? -15 : 15));
+      }
+    });
+  }
+
+  get hasSkin() { return this.image !== null; }
+
+  /** Muestra otra skin; devuelve si se dibujó. Sin `slim` se deduce de la skin. */
+  async setSkin(png: Blob | null, slim?: boolean): Promise<boolean> {
+    // Si llegan dos skins seguidas (por ejemplo al cambiar de cuenta), gana la última.
+    const load = ++this.loads;
+    if (!png) { this.image = null; this.canvas.hidden = true; return false; }
+    try {
+      const image = await loadValidSkin(png);
+      if (load !== this.loads) return false;
+      this.image = image;
+      this.slim = slim ?? looksSlim(image);
+      this.rebuild();
+      this.canvas.hidden = false;
+      return true;
+    } catch {
+      if (load !== this.loads) return false;
+      this.image = null;
+      this.canvas.hidden = true;
+      return false;
+    }
+  }
+
+  setSlim(slim: boolean) {
+    if (slim === this.slim) return;
+    this.slim = slim;
+    if (this.image) this.rebuild();
+  }
+
+  get isSlim() { return this.slim; }
+
+  private rotate(delta: number) {
+    this.yaw = (this.yaw + delta) % (Math.PI * 2);
+    this.schedule();
+  }
+
+  // El marco se calcula para una vuelta entera, así el personaje no cambia de tamaño al girar.
+  private rebuild() {
+    if (!this.image) return;
+    this.parts = bodyParts(this.image, this.slim);
+    const turns = Array.from({ length: 24 }, (_, i) => project(this.parts, deg(i * 15), BODY_PITCH));
+    this.bounds = boundsOf(turns, false);
+    this.schedule();
+  }
+
+  private schedule() {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      if (this.image && this.bounds) paint(this.canvas, this.image, project(this.parts, this.yaw, BODY_PITCH), this.bounds, BODY_TEXEL);
+    });
+  }
 }
 
 /**

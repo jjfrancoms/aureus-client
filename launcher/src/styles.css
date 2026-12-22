@@ -1814,3 +1814,9 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .text-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .text-link:hover { text-decoration-thickness: 2px; }
 .text-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
+
+/* Vista 3D de la skin que se gira arrastrando. */
+.skin-canvas { position: relative; }
+.skin-viewer { position: absolute; inset: 8%; width: 84%; height: 84%; object-fit: contain; image-rendering: pixelated; cursor: grab; touch-action: none; border-radius: inherit; }
+.skin-viewer.dragging { cursor: grabbing; }
+.skin-viewer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
