@@ -1848,3 +1848,11 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
   .card-row:has(.card-controls > :nth-child(3)), .card-row.log-viewer { grid-template-columns: 20px minmax(0, 1fr); }
   .card-row:has(.card-controls > :nth-child(3)) > .card-controls, .card-row.log-viewer > .card-controls { grid-column: 2; justify-content: flex-start; }
 }
+
+/* Inicio en curso: las demás pestañas se ven atenuadas y no aceptan cambios. */
+.launch-lock-banner { display: none; align-items: center; gap: 10px; margin: 0 0 14px; padding: 9px 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-sm); background: var(--ui-panel); color: var(--ui-text-2); font-size: 12px; }
+.launch-lock-banner .icon { flex: none; width: 16px; height: 16px; }
+.launch-lock-banner span { flex: 1; }
+.launch-lock-banner button { padding: 6px 12px; font-size: 11px; white-space: nowrap; }
+.launch-locked body:not(.home-active) .launch-lock-banner { display: flex; }
+.launch-locked .view:not([data-view-panel="home"]) > * { opacity: .55; transition: opacity .18s ease; }

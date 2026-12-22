@@ -1,4 +1,4 @@
-import { createIcons, Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, LogIn, LogOut, MemoryStick, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X } from "lucide";
+import { createIcons, Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, Lock, LogIn, LogOut, MemoryStick, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X } from "lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getVersion } from "@tauri-apps/api/app";
@@ -81,6 +81,10 @@ let hardwareRecommendation: HardwareProfile | null = null;
 let hardwareDetection: Promise<void> | null = null;
 let networkSyncInProgress = false;
 let networkPrefetch: Promise<unknown> | null = null;
+// Cada intento de inicio recibe un número; cancelar lo invalida, así una
+// respuesta que llega tarde no reabre el diálogo ni deja Minecraft abierto.
+let launchSession = 0;
+let launchLocked = false;
 
 async function installPendingUpdate() {
   if (!pendingUpdate || updateInProgress) return;
@@ -608,8 +612,59 @@ async function refreshNetwork() {
   if (network?.configured && !network.error) prefetchNetworkServer();
 }
 
+// Mientras Minecraft se inicia, las demás pestañas se ven pero no se pueden
+// tocar: cambiar versión, memoria o servidor a mitad del inicio dejaría el
+// juego con una mezcla de ajustes viejos y nuevos.
+function lockLaunch(): number {
+  launchSession += 1;
+  if (!launchLocked) {
+    launchLocked = true;
+    document.documentElement.classList.add("launch-locked");
+    all('.view:not([data-view-panel="home"])').forEach(view => { view.inert = true; });
+  }
+  return launchSession;
+}
+
+function unlockLaunch() {
+  if (!launchLocked) return;
+  launchLocked = false;
+  document.documentElement.classList.remove("launch-locked");
+  all('.view:not([data-view-panel="home"])').forEach(view => { view.inert = false; });
+}
+
+function launchStillWanted(session: number) {
+  return session === launchSession;
+}
+
+function showLaunchProgress() {
+  el("#launch-progress").hidden = false;
+  el<HTMLButtonElement>("#cancel-launch").hidden = false;
+}
+
+// Devuelve el botón PLAY a su estado normal y libera los ajustes.
+function resetLaunchProgress() {
+  el("#launch-progress").hidden = true;
+  el("#launch-progress-bar").style.width = "0%";
+  el("#launch-percent").textContent = "0%";
+  el("#launch-stage").textContent = "Preparando";
+  el("#launch-detail").textContent = "Comprobando componentes…";
+  el<HTMLButtonElement>("#cancel-launch").hidden = true;
+  all<HTMLButtonElement>(".play-action").forEach(button => { button.hidden = false; button.disabled = false; });
+  unlockLaunch();
+}
+
+// Un error deja el mensaje a la vista un momento y luego devuelve PLAY, para
+// que el botón no quede tapado por un progreso que ya no avanza.
+function failLaunch(session: number, stage: string, detail: string) {
+  el("#launch-stage").textContent = stage;
+  el("#launch-detail").textContent = detail;
+  el<HTMLButtonElement>("#cancel-launch").hidden = true;
+  unlockLaunch();
+  window.setTimeout(() => { if (launchStillWanted(session)) resetLaunchProgress(); }, 2500);
+}
+
 async function playNetworkServer(server: NetworkServer) {
-  if (networkSyncInProgress || launchRequestInProgress || installInProgress) {
+  if (networkSyncInProgress || launchRequestInProgress || installInProgress || launchLocked) {
     showToast("Aureus ya está procesando esta acción.", "error");
     return;
   }
@@ -622,21 +677,23 @@ async function playNetworkServer(server: NetworkServer) {
     switchView("account");
     return;
   }
+  const session = lockLaunch();
   networkSyncInProgress = true;
-  if (networkPrefetch) {
-    showNotice(`Terminando de preparar ${server.name}…`);
-    await networkPrefetch;
-  }
   localStorage.setItem("aureus.networkServer", server.id);
   localStorage.setItem("aureus.mode", "network");
   switchView("home");
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
-  el("#launch-progress").hidden = false;
-  el<HTMLButtonElement>("#cancel-launch").hidden = false;
-  showNotice(`Actualizando ${server.name}…`);
+  showLaunchProgress();
   let ready = false;
   try {
+    if (networkPrefetch) {
+      showNotice(`Terminando de preparar ${server.name}…`);
+      await networkPrefetch;
+    }
+    if (!launchStillWanted(session)) return;
+    showNotice(`Actualizando ${server.name}…`);
     const result = await invoke<NetworkSyncResult>("sync_network_server", { id: server.id });
+    if (!launchStillWanted(session)) return;
     selectedInstanceId = result.instanceId;
     selectedMinecraftVersion = result.minecraft;
     const changes = [
@@ -649,17 +706,16 @@ async function playNetworkServer(server: NetworkServer) {
     pendingServer = { id: server.id, name: result.name, address: result.address };
     ready = true;
   } catch (error) {
+    // Cancelar hace fallar la sincronización a propósito: no es un error.
+    if (!launchStillWanted(session)) return;
     showNotice(`No se pudo actualizar ${server.name}: ${String(error)}`, "error");
-    el("#launch-stage").textContent = "No se pudo actualizar";
-    el("#launch-detail").textContent = String(error);
+    failLaunch(session, "No se pudo actualizar", String(error));
   } finally {
     networkSyncInProgress = false;
-    el<HTMLButtonElement>("#cancel-launch").hidden = true;
-    all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
   }
   if (ready) {
     updateNetworkStage();
-    await requestMinecraftLaunch();
+    await requestMinecraftLaunch(session);
   }
 }
 
@@ -692,11 +748,12 @@ async function playFromHome() {
   else await requestMinecraftLaunch();
 }
 
-async function requestMinecraftLaunch() {
-  if (launchRequestInProgress || installInProgress) {
+async function requestMinecraftLaunch(existingSession?: number) {
+  if (launchRequestInProgress || installInProgress || (existingSession === undefined && launchLocked)) {
     showToast("Aureus ya está procesando esta acción.", "error");
     return;
   }
+  const session = existingSession ?? lockLaunch();
   launchRequestInProgress = true;
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
   let dialogOpened = false;
@@ -708,6 +765,7 @@ async function requestMinecraftLaunch() {
       minecraftSession = null;
       showNotice(String(error), "error");
     }
+    if (!launchStillWanted(session)) return;
     if (!minecraftSession) {
       showToast("Inicia sesión con Microsoft para poder jugar.", "error");
       switchView("account");
@@ -721,28 +779,42 @@ async function requestMinecraftLaunch() {
     const selected = await invoke<SelectedVersionStatus>("selected_version_status");
     if (!selected.prepared) {
       showToast(`Preparando Minecraft ${selected.version} por primera vez…`, "success");
+      showLaunchProgress();
       if (!await installMod()) return;
       const prepared = await invoke<SelectedVersionStatus>("selected_version_status");
       if (!prepared.prepared) return;
     }
+    if (!launchStillWanted(session)) return;
     const dialog = el<HTMLDialogElement>("#launch-confirmation");
     el("#confirm-version").textContent = selectedMinecraftVersion;
     el("#confirm-instance").textContent = activeInstance?.name ?? selectedInstanceId;
     el("#confirm-memory").textContent = `${Math.round((activeInstance?.memoryMb ?? Number(localStorage.getItem("aureus.memory") ?? "5") * 1024) / 1024)} GB`;
-  el("#confirm-profile").textContent = activeInstance?.profile ?? localStorage.getItem("aureus.profile") ?? "Personalizado";
+    el("#confirm-profile").textContent = activeInstance?.profile ?? localStorage.getItem("aureus.profile") ?? "Personalizado";
     el("#confirm-content").textContent = selectedContentCopy || "Se prepara al iniciar";
     el("#confirm-server-row").hidden = !pendingServer;
     el("#confirm-server").textContent = pendingServer ? `${pendingServer.name} · ${pendingServer.address}` : "—";
-    // Cualquier cierre (Cancelar, Escape o Iniciar) consume el servidor
-    // pendiente; playMinecraft lo lee antes de cerrar el diálogo.
-    dialog.addEventListener("close", () => { pendingServer = null; }, { once: true });
+    // Cualquier cierre (Cancelar, Escape, Configurar o Iniciar) consume el
+    // servidor pendiente; playMinecraft lo lee antes de cerrar el diálogo.
+    // Si no fue «Iniciar», el inicio termina aquí y PLAY vuelve a su sitio.
+    dialog.addEventListener("close", () => {
+      pendingServer = null;
+      if (!gameLaunchInProgress && launchStillWanted(session)) {
+        launchSession += 1;
+        resetLaunchProgress();
+      }
+    }, { once: true });
     dialog.showModal();
     dialogOpened = true;
   } catch (error) {
-    showNotice(`No se pudo preparar el inicio: ${String(error)}`, "error");
-    showToast("No se pudo iniciar Minecraft.", "error");
+    if (launchStillWanted(session)) {
+      showNotice(`No se pudo preparar el inicio: ${String(error)}`, "error");
+      showToast("No se pudo iniciar Minecraft.", "error");
+    }
   } finally {
-    if (!dialogOpened) pendingServer = null;
+    if (!dialogOpened) {
+      pendingServer = null;
+      if (launchStillWanted(session)) resetLaunchProgress();
+    }
     launchRequestInProgress = false;
     all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
     void refreshRuntime();
@@ -752,50 +824,54 @@ async function requestMinecraftLaunch() {
 async function playMinecraft() {
   if (gameLaunchInProgress) return;
   gameLaunchInProgress = true;
+  const session = launchSession;
   const confirmButton = el<HTMLButtonElement>("#confirm-launch");
   confirmButton.disabled = true;
   const server = pendingServer?.address ?? null;
   pendingServer = null;
   el<HTMLDialogElement>("#launch-confirmation").close();
   showNotice("Iniciando Minecraft directamente con Fabric…");
-  el("#launch-progress").hidden = false;
-  el<HTMLButtonElement>("#cancel-launch").hidden = false;
+  showLaunchProgress();
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
   try {
     const result = await invoke<string>("launch_selected_minecraft", { server, keepOpen: localStorage.getItem("aureus.keepOpen") !== "false" });
+    if (!launchStillWanted(session)) {
+      // Se canceló justo cuando el proceso ya arrancaba: se cierra para
+      // respetar la cancelación.
+      await invoke("kill_minecraft").catch(() => undefined);
+      return;
+    }
     gameRunning = true;
     syncBackgroundPlayback();
     showNotice(result, "success");
   } catch (error) {
+    if (!launchStillWanted(session)) return;
     showNotice(String(error), "error");
-    el("#launch-stage").textContent = "No se pudo iniciar";
-    el("#launch-detail").textContent = String(error);
+    failLaunch(session, "No se pudo iniciar", String(error));
     if (String(error).includes("Inicia sesión")) switchView("account");
   } finally {
     gameLaunchInProgress = false;
     confirmButton.disabled = false;
-    el<HTMLButtonElement>("#cancel-launch").hidden = true;
-    all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
   }
 }
 
 async function cancelLaunch() {
+  // Se invalida primero: cualquier paso que termine después ya no sigue.
+  launchSession += 1;
+  const session = launchSession;
+  el<HTMLButtonElement>("#cancel-launch").hidden = true;
+  const dialog = el<HTMLDialogElement>("#launch-confirmation");
+  if (dialog.open) dialog.close();
   try {
     await invoke("cancel_launch");
-    el("#launch-stage").textContent = "Cancelado";
-    el("#launch-detail").textContent = "El inicio fue cancelado";
-    el<HTMLButtonElement>("#cancel-launch").hidden = true;
-    window.setTimeout(() => {
-      el("#launch-progress").hidden = true;
-      el("#launch-progress-bar").style.width = "0%";
-      el("#launch-percent").textContent = "0%";
-      el("#launch-stage").textContent = "Preparando";
-      el("#launch-detail").textContent = "Comprobando componentes…";
-      all<HTMLButtonElement>(".play-action").forEach(button => { button.hidden = false; button.disabled = false; });
-    }, 650);
   } catch (error) {
     showNotice(`No se pudo cancelar: ${String(error)}`, "error");
   }
+  el("#launch-progress").hidden = false;
+  el("#launch-stage").textContent = "Cancelado";
+  el("#launch-detail").textContent = "El inicio fue cancelado";
+  showNotice("Inicio cancelado. Puedes cambiar los ajustes y volver a jugar.");
+  window.setTimeout(() => { if (launchStillWanted(session)) resetLaunchProgress(); }, 650);
 }
 
 async function killMinecraft() {
@@ -1655,7 +1731,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // services may fail, but they must never leave the launcher unresponsive.
   all(".nav-item, .rail-btn[data-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view as ViewName)));
   createIcons({
-    icons: { Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, LogIn, LogOut, MemoryStick, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X },
+    icons: { Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, Lock, LogIn, LogOut, MemoryStick, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X },
     attrs: { width: "20", height: "20", "stroke-width": "1.75", class: "icon" }
   });
   renderBrandIcons();
@@ -1824,6 +1900,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (status && networkPrefetch) status.textContent = `En segundo plano · ${event.payload.percent}% · ${event.payload.detail}`;
   }).catch(error => console.warn("No se pudo escuchar la preparación en segundo plano", error));
   void listen<LaunchProgress>("launch-progress", event => {
+    // Un aviso tardío de un inicio ya cancelado no debe volver a tapar PLAY.
+    if (!launchLocked && !installInProgress && !networkSyncInProgress) return;
     const progress = event.payload;
     el("#launch-progress").hidden = false;
     el("#launch-stage").textContent = progress.stage;
@@ -1836,6 +1914,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       el<HTMLButtonElement>("#kill-game").hidden = false;
       el<HTMLButtonElement>("#cancel-launch").hidden = true;
       all<HTMLButtonElement>(".play-action").forEach(button => button.hidden = true);
+      unlockLaunch();
     }
   }).catch(error => console.warn("No se pudo escuchar el progreso de inicio", error));
   // La lectura lanza procesos del sistema (PowerShell en Windows), así que solo
@@ -1869,15 +1948,9 @@ window.addEventListener("DOMContentLoaded", async () => {
       el<HTMLDetailsElement>("#library-tools").open = true;
       void refreshLogList();
     }
-    el("#launch-progress").hidden = true;
-    el("#launch-progress-bar").style.width = "0%";
-    el("#launch-percent").textContent = "0%";
-    el("#launch-stage").textContent = "Preparando";
-    el("#launch-detail").textContent = "Comprobando componentes…";
     el<HTMLButtonElement>("#kill-game").hidden = true;
     el<HTMLButtonElement>("#kill-game").disabled = false;
-    all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = false);
-    all<HTMLButtonElement>(".play-action").forEach(button => button.hidden = false);
+    resetLaunchProgress();
     void refreshRuntime();
   }).catch(error => console.warn("No se pudo escuchar el estado del juego", error));
   // Restaurar la sesión puede renovar el token por internet: no se espera, para
@@ -1897,6 +1970,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     switchView("performance");
   });
   el("#cancel-launch").addEventListener("click", cancelLaunch);
+  el("#launch-lock-cancel").addEventListener("click", cancelLaunch);
   el("#kill-game").addEventListener("click", killMinecraft);
   await Promise.allSettled([refreshRuntime(), loadSelectedVersion().then(() => refreshManagedInstances())]);
   const showSnapshots = el<HTMLInputElement>("#show-snapshots");
