@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.3
+
+- Nueva pantalla de Inicio: barra lateral de iconos (instancia arriba; configuración y perfil abajo), título centrado y PLAY grande.
+- El progreso de preparación (red, Minecraft, Java, Fabric, mods) se ve dentro del botón PLAY, con barra, porcentaje, detalle y botón para cancelar.
+- Menús emergentes de configuración y perfil: cambio rápido de cuenta, iniciar y cerrar sesión, y Salir de Aureus.
+- Misma jerarquía en todas las secciones: cada tarjeta con icono, etiqueta, título, descripción y acción a la derecha; filas con icono y controles alineados.
+- Iconos Lucide (ISC) y logos de Discord y GitHub de Simple Icons (CC0).
+- Ajustes simplificado: actualizaciones en una sola tarjeta, se quita "Interfaz compacta" (ya no hacía nada), Diagnóstico pasa a Biblioteca y "Preparar en segundo plano" a Servidores.
+- Cuenta en dos columnas con la skin a la derecha; "Personalizar portada" pasa a la pestaña Owner.
+- Barras de desplazamiento oscuras y botón "← Inicio" en todas las secciones.
+
 ## 0.4.2
 
 - Arregla 6 controles que fallaban o engañaban al jugador.
