@@ -1,6 +1,6 @@
 # Aureus Client
 
-Aureus es un mod cliente de código abierto para Minecraft Java 1.21.11 y un launcher de escritorio en desarrollo. Su objetivo es ofrecer rendimiento medible y utilidades PvP de juego limpio sin automatizar el combate ni evadir sistemas anticheat.
+Aureus es un mod cliente de código abierto para Minecraft Java 1.21.11 y un launcher de escritorio para Windows, macOS y Linux. La versión actual es la **0.4.2** (19 de diciembre de 2026). Su objetivo es ofrecer rendimiento medible y utilidades PvP de juego limpio sin automatizar el combate ni evadir sistemas anticheat.
 
 ## Funciones actuales
 
@@ -11,19 +11,23 @@ Aureus es un mod cliente de código abierto para Minecraft Java 1.21.11 y un lau
 - Gestor general de versiones, Fabric, dependencias y mods compatibles desde Modrinth.
 - Descargas reanudables con hash obligatorio, manifiestos, backups, rollback, reparación y modo seguro.
 - Instancias aisladas, perfiles portátiles y preservación de mods instalados manualmente.
-- Launcher Tauri compartido para Windows y macOS con actualizaciones verificadas por la firma del updater de Tauri.
-- Inicio de sesión Microsoft con Authorization Code + PKCE y callback local; varias cuentas guardadas con cambio rápido y renovación automática.
+- Launcher Tauri compartido para Windows, macOS y Linux con actualizaciones automáticas verificadas por la firma del updater de Tauri. La flecha de actualización de la barra superior solo aparece cuando hay una versión nueva publicada.
+- Inicio de sesión Microsoft y Xbox con Authorization Code + PKCE y callback local; varias cuentas guardadas con cambio rápido y renovación automática.
+- Importar una skin PNG de 64×64 (modelo normal o de brazos delgados) y subirla a la cuenta de Minecraft.
 - Visor de registros y cierres por instancia con copia en un clic (oculta tokens y la carpeta personal).
 - Ajustes de Java por instancia: RAM, argumentos JVM validados y presets baja, media y alta.
 - Lista de servidores con ping y entrada directa.
 - Activar y desactivar mods, resource packs y shaders desde el launcher.
 - Modos de juego Bedwars, UHC y práctica con su propio HUD y keybinds.
 - Discord Rich Presence opcional y comparación de FPS antes y después de un cambio.
+- Botones de Discord (abre el servidor de la comunidad) y GitHub (abre este repositorio) en la barra superior.
+- Biblioteca con versiones estables por defecto y un interruptor para snapshots y versiones antiguas; Registros dentro de Herramientas avanzadas.
 - Red de servidores del owner: cada servidor publica sus mods, configs, packs, colores, logo y noticias en una lista firmada, y el launcher de los jugadores se sincroniza solo y entra directo. Guía: [docs/RED-DE-SERVIDORES.md](docs/RED-DE-SERVIDORES.md).
+- Panel de owner: con GitHub conectado (el token queda en el llavero del sistema) se edita la red desde el launcher y se publica con un commit en `network/`; la firma la hace la Action del repositorio.
 
-## Estado de autenticación
+## Inicio de sesión
 
-Desde la 0.4.1 Aureus usa el Client ID `c7d2ee0d-7dda-4de0-8e45-198e287ddc8b` (app de Azure solo para cuentas personales de Microsoft, redirección `http://localhost`). Ese Client ID está pendiente de revisión para la allowlist de Minecraft Java Game Services. Hasta que Mojang lo apruebe, Minecraft Services rechazará el último paso del inicio de sesión y el launcher no podrá abrir el juego, porque PLAY exige una cuenta verificada.
+Desde la 0.4.1 Aureus usa el Client ID `c7d2ee0d-7dda-4de0-8e45-198e287ddc8b` (app de Azure solo para cuentas personales de Microsoft, redirección `http://localhost`). Mojang ya aprobó ese Client ID para Minecraft Java Game Services, así que el inicio de sesión con Microsoft y Xbox funciona y PLAY abre el juego con una cuenta verificada.
 
 El inicio de sesión usa el flujo oficial de Microsoft con Authorization Code + PKCE y callback local. No se incluyen secretos en este repositorio y la cuenta conectada necesita una licencia válida de Minecraft Java.
 
@@ -38,7 +42,7 @@ Descarga el instalador de tu sistema desde [GitHub Releases](https://github.com/
 ### Windows 10 y 11
 
 1. Descarga el archivo `.msi` o el instalador `-setup.exe`.
-2. Ábrelo. Si aparece "Windows protegió su PC" (SmartScreen), pulsa **Más información** y luego **Ejecutar de todos modos**.
+2. Ábrelo. Si aparece "Windows protegió su PC" (SmartScreen), pulsa **Más información** y luego **Ejecutar de todas formas**.
 3. Sigue el asistente. Las actualizaciones posteriores se instalan desde el launcher.
 
 ### macOS (Intel y Apple Silicon)
@@ -55,7 +59,7 @@ Descarga el instalador de tu sistema desde [GitHub Releases](https://github.com/
 
 Linux no pide firma de código. El launcher necesita WebKitGTK 4.1, que ya viene en las distribuciones de escritorio recientes; el `.deb` y el `.rpm` lo instalan como dependencia. Para guardar la sesión de Microsoft se usa el llavero del sistema (Secret Service, por ejemplo GNOME Keyring o KWallet).
 
-Aunque el launcher se instale bien, todavía no se puede jugar: falta que Mojang apruebe el inicio de sesión (ver "Estado de autenticación").
+Desde la 0.4.1 el launcher se actualiza solo cuando se publica una versión nueva, sin volver a descargar el instalador.
 
 ## Juego limpio
 
@@ -69,16 +73,47 @@ Requiere Java 21:
 ./gradlew build
 ```
 
-## Compilar el launcher
+## Desarrollo del launcher
 
-Requiere Node.js, Rust y las dependencias de Tauri 2:
+### Requisitos
+
+- [Node.js](https://nodejs.org/) 22 (la versión que usa el CI).
+- [Rust](https://rustup.rs/) estable, instalado con `rustup`.
+- Java 21, porque el launcher incluye el mod compilado.
+- Dependencias de Tauri 2 según el sistema:
+  - **Windows**: Visual Studio Build Tools con la carga de trabajo "Desarrollo para el escritorio con C++" y WebView2 (ya viene en Windows 10 y 11 actualizados).
+  - **macOS**: Xcode Command Line Tools (`xcode-select --install`).
+  - **Linux** (Debian/Ubuntu): `sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev patchelf xdg-utils`.
+
+### Primera vez
+
+El núcleo en Rust incrusta el mod y Fabric Installer desde la carpeta `outputs/`, así que hay que generarlos antes de abrir el launcher. Desde la raíz del repositorio:
+
+```bash
+./gradlew build            # En Windows: .\gradlew.bat build
+cd launcher
+npm install                # Debe ejecutarse dentro de launcher/, donde está package.json
+npm run prepare-assets     # Copia el mod a outputs/ y descarga Fabric Installer verificado por SHA-256
+```
+
+Repite `./gradlew build` y `npm run prepare-assets` cuando cambies el código del mod.
+
+### Abrir en modo desarrollo
 
 ```bash
 cd launcher
-npm install
-npm run build
+npm run tauri dev
+```
+
+Abre la ventana del launcher y recarga la interfaz al guardar cambios en `launcher/src`. Los cambios en Rust recompilan y reinician la app.
+
+### Comprobar antes de un PR
+
+```bash
+cd launcher
+npm run build              # TypeScript y Vite
 cd src-tauri
-cargo check
+cargo test --lib           # Pruebas del núcleo en Rust
 ```
 
 Para generar un instalador local de prueba sin una clave privada de actualización:
