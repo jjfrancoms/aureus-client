@@ -1,8 +1,10 @@
+import { createIcons, Activity, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, LogIn, LogOut, MemoryStick, Package, PackageSearch, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, UserPlus, UserRound, Wrench, X } from "lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { check } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { exit, relaunch } from "@tauri-apps/plugin-process";
+import { siDiscord, siGithub } from "simple-icons";
 import { loadOwnerPanel, setupOwner } from "./owner";
 
 type Status = { clientId: string; minecraftVersion: string; minecraftDirectory: string | null; modInstalled: boolean; javaAvailable: boolean; fabricInstalled: boolean; fabricApiInstalled: boolean };
@@ -229,6 +231,7 @@ function displayBackground(blob: Blob | null) {
     URL.revokeObjectURL(backgroundObjectUrl);
     backgroundObjectUrl = null;
   }
+  el("#remove-background").hidden = !blob;
   if (!blob) {
     image.removeAttribute("src");
     image.hidden = true;
@@ -278,7 +281,7 @@ function showToast(message: string, tone: "success" | "error" = "success") {
 }
 
 function switchView(view: ViewName) {
-  all(".nav-item").forEach(button => {
+  all(".nav-item, .rail-btn[data-view]").forEach(button => {
     const active = button.dataset.view === view;
     button.classList.toggle("active", active);
     button.setAttribute("aria-current", active ? "page" : "false");
@@ -288,6 +291,7 @@ function switchView(view: ViewName) {
   el("#page-description").textContent = pageCopy[view][1];
   localStorage.setItem("aureus.view", view);
   document.body.classList.toggle("home-active", view === "home");
+  document.body.dataset.view = view;
   document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
   if (view === "owner") void loadOwnerPanel();
   if (view === "performance") void detectHardware();
@@ -395,7 +399,7 @@ function updateNetworkStage() {
     subtitle.textContent = `${server.address} · tus mods se actualizan al jugar`;
   } else {
     title.textContent = network?.configured && network.name ? network.name : "Aureus";
-    subtitle.textContent = "Optimizado. Verificado. Listo.";
+    subtitle.textContent = "";
   }
 }
 
@@ -1297,13 +1301,90 @@ async function refreshManagedInstances(preferred?: string) {
   }
 }
 
+// Cambia el texto de un botón sin borrar su icono.
+function setButtonLabel(button: HTMLElement, text: string) {
+  (button.querySelector<HTMLElement>(".btn-label") ?? button).textContent = text;
+}
+
+// Logos de marca (Simple Icons, CC0) para Discord y GitHub.
+function renderBrandIcons() {
+  const brands: Record<string, { path: string }> = { discord: siDiscord, github: siGithub };
+  all("[data-brand]").forEach(slot => {
+    const brand = brands[slot.dataset.brand ?? ""];
+    if (!brand) return;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.classList.add("icon", "brand");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", brand.path);
+    svg.append(path);
+    slot.replaceWith(svg);
+  });
+}
+
+// Menús emergentes del engranaje y del avatar de la barra lateral.
+function setupRailMenus() {
+  const menus = [
+    { trigger: el<HTMLButtonElement>("#settings-menu-button"), menu: el("#settings-menu") },
+    { trigger: el<HTMLButtonElement>("#account-menu"), menu: el("#profile-menu") }
+  ];
+  const close = (focusTrigger = false) => menus.forEach(({ trigger, menu }) => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    if (focusTrigger) trigger.focus();
+  });
+  const open = (trigger: HTMLButtonElement, menu: HTMLElement) => {
+    close();
+    el("#settings-menu-owner").hidden = el("#owner-nav").hidden;
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    const rect = trigger.getBoundingClientRect();
+    menu.style.left = `${rect.right + 12}px`;
+    menu.style.top = `${Math.max(8, Math.min(rect.bottom - menu.offsetHeight, window.innerHeight - menu.offsetHeight - 8))}px`;
+    menu.querySelector<HTMLButtonElement>(".rail-menu-item:not([hidden])")?.focus();
+  };
+  menus.forEach(({ trigger, menu }) => {
+    trigger.addEventListener("click", event => {
+      event.stopPropagation();
+      if (menu.hidden) open(trigger, menu); else close();
+    });
+    menu.addEventListener("click", event => {
+      const item = (event.target as HTMLElement).closest<HTMLElement>(".rail-menu-item, .quick-accounts button");
+      if (!item) return;
+      if (item.dataset.go) switchView(item.dataset.go as ViewName);
+      close();
+    });
+    menu.addEventListener("keydown", event => {
+      const items = [...menu.querySelectorAll<HTMLButtonElement>(".rail-menu-item:not([hidden]), .quick-accounts button")];
+      const index = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+      }
+    });
+  });
+  el("#menu-logout").addEventListener("click", () => el<HTMLButtonElement>("#logout-account").click());
+  document.addEventListener("click", event => {
+    if (!menus.some(({ menu }) => menu.contains(event.target as Node))) close();
+  });
+  document.addEventListener("keydown", event => { if (event.key === "Escape") close(true); });
+  window.addEventListener("resize", () => close());
+}
+
 function applyMinecraftSession(session: MinecraftSession) {
   minecraftSession = session;
   // Con sesión activa este botón vuelve a iniciar sesión, por ejemplo si caducó.
-  all<HTMLButtonElement>(".login-action").forEach(button => button.textContent = "Volver a iniciar sesión");
+  all<HTMLButtonElement>(".login-action").forEach(button => setButtonLabel(button, "Volver a iniciar sesión"));
   el(".account strong").textContent = session.username;
   el(".account small").textContent = "Minecraft Java";
   el(".avatar").textContent = session.username.slice(0, 1).toUpperCase();
+  el("#menu-account-avatar").textContent = session.username.slice(0, 1).toUpperCase();
+  el("#menu-account-name").textContent = session.username;
+  el("#menu-account-sub").textContent = "Minecraft Java";
+  el("#menu-logout").hidden = false;
+  el("#menu-login-label").textContent = "Añadir cuenta";
   el("#account-name").textContent = session.username;
   el("#account-status-copy").textContent = "Cuenta con Minecraft Java verificada correctamente.";
   el("#microsoft-state").textContent = "Conectado";
@@ -1312,10 +1393,15 @@ function applyMinecraftSession(session: MinecraftSession) {
 
 function clearMinecraftSession() {
   minecraftSession = null;
-  all<HTMLButtonElement>(".login-action").forEach(button => button.textContent = "Iniciar con Microsoft");
+  all<HTMLButtonElement>(".login-action").forEach(button => setButtonLabel(button, "Iniciar con Microsoft"));
   el(".account strong").textContent = "Sin sesión";
   el(".account small").textContent = "Cuenta Microsoft";
   el(".avatar").textContent = "?";
+  el("#menu-account-avatar").textContent = "?";
+  el("#menu-account-name").textContent = "Sin sesión";
+  el("#menu-account-sub").textContent = "Cuenta Microsoft";
+  el("#menu-logout").hidden = true;
+  el("#menu-login-label").textContent = "Iniciar sesión";
   el("#account-name").textContent = "Sin sesión iniciada";
   el("#account-status-copy").textContent = "Conecta la cuenta que compró Minecraft Java. Aureus nunca recibe ni guarda tu contraseña.";
   el("#microsoft-state").textContent = "No conectado";
@@ -1420,20 +1506,20 @@ function updateProfile(profile: string) {
 window.addEventListener("DOMContentLoaded", async () => {
   // Bind essential navigation before any native or storage operation. Optional
   // services may fail, but they must never leave the launcher unresponsive.
-  all(".nav-item").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view as ViewName)));
+  all(".nav-item, .rail-btn[data-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view as ViewName)));
+  createIcons({
+    icons: { Activity, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, LogIn, LogOut, MemoryStick, Package, PackageSearch, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, UserPlus, UserRound, Wrench, X },
+    attrs: { width: "20", height: "20", "stroke-width": "1.75", class: "icon" }
+  });
+  renderBrandIcons();
+  setupRailMenus();
+  el("#back-home").addEventListener("click", () => switchView("home"));
+  el("#menu-exit").addEventListener("click", () => { void exit(0); });
   all(".install-action").forEach(button => button.addEventListener("click", installMod));
   all(".play-action").forEach(button => button.addEventListener("click", () => void playFromHome()));
-  el("#account-menu").addEventListener("click", () => switchView("account"));
   void setupOwner({ notice: showNotice, toast: showToast, openView: view => switchView(view) }).catch(error => console.error("owner", error));
   all<HTMLElement>("[data-open-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.openView as ViewName)));
-  const sidebarCollapsed = localStorage.getItem("aureus.sidebarCollapsed") === "true";
-  document.body.classList.toggle("sidebar-collapsed", sidebarCollapsed);
-  el("#sidebar-toggle").textContent = sidebarCollapsed ? "›" : "‹";
-  el("#sidebar-toggle").addEventListener("click", () => {
-    const collapsed = document.body.classList.toggle("sidebar-collapsed");
-    el("#sidebar-toggle").textContent = collapsed ? "›" : "‹";
-    localStorage.setItem("aureus.sidebarCollapsed", String(collapsed));
-  });
+  localStorage.removeItem("aureus.sidebarCollapsed");
 
   el("#open-content").addEventListener("click", async () => { await showInstanceContent(); el("#content-manager").scrollIntoView({ behavior: "smooth", block: "start" }); });
   el("#close-content").addEventListener("click", () => el("#content-manager").hidden = true);
@@ -1598,6 +1684,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     el("#launch-detail").textContent = progress.detail;
     el("#launch-progress-bar").style.width = `${progress.percent}%`;
     if (progress.percent === 100) {
+      // Minecraft ya abrió: el botón vuelve a su sitio y deja paso a "Cerrar Minecraft".
+      window.setTimeout(() => { el("#launch-progress").hidden = true; }, 1500);
       el<HTMLButtonElement>("#kill-game").hidden = false;
       el<HTMLButtonElement>("#cancel-launch").hidden = true;
       all<HTMLButtonElement>(".play-action").forEach(button => button.hidden = true);
@@ -1788,13 +1876,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   el("#open-github").addEventListener("click", () => void openLink(GITHUB_REPOSITORY_URL));
   if (updateCheck.checked) void checkForAureusUpdate();
 
-  const compact = el<HTMLInputElement>("#compact-mode");
-  compact.checked = localStorage.getItem("aureus.compact") === "true";
-  document.body.classList.toggle("compact", compact.checked);
-  compact.addEventListener("change", () => {
-    document.body.classList.toggle("compact", compact.checked);
-    localStorage.setItem("aureus.compact", String(compact.checked));
-  });
+  localStorage.removeItem("aureus.compact");
 
   const prefetchToggle = el<HTMLInputElement>("#network-prefetch");
   prefetchToggle.checked = localStorage.getItem("aureus.networkPrefetch") !== "false";

@@ -117,6 +117,8 @@ function applyStatus() {
   nav.hidden = !status.connected;
   const card = el("#owner-connect-card");
   card.classList.toggle("advanced-only", !status.connected);
+  // Ya conectado, el panel está en la pestaña Owner; aquí solo se ofrece conectar.
+  card.hidden = status.connected;
   el("#owner-connect-title").textContent = status.connected ? `Conectado como ${status.login}` : "Administra tu red desde aquí";
   el("#owner-connect-copy").textContent = status.connected
     ? `Puedes editar ${status.repository} y publicar cambios para tus jugadores.`

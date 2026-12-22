@@ -9,34 +9,54 @@
   </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-    <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">A</span><span class="brand-name">AUREUS</span><button id="sidebar-toggle" class="sidebar-toggle" title="Contraer menú" aria-label="Contraer menú">‹</button></div>
-      <nav aria-label="Navegación principal">
-        <button class="nav-item active" data-view="home"><span>⌂</span>Inicio</button>
-        <button class="nav-item" data-view="instances"><span>◇</span>Biblioteca</button>
-        <button class="nav-item" data-view="servers"><span>◎</span>Servidores</button>
-        <button class="nav-item" data-view="performance"><span>◔</span>Rendimiento</button>
-        <button class="nav-item" data-view="settings"><span>⚙</span>Ajustes</button>
-        <button id="owner-nav" class="nav-item owner-nav" data-view="owner" hidden><span>✦</span>Owner</button>
-      </nav>
-      <div id="quick-accounts" class="quick-accounts" role="group" aria-label="Cambiar de cuenta" hidden></div>
-      <div class="top-end">
+    <aside class="sidebar rail" aria-label="Barra lateral">
+      <button class="rail-btn rail-instance" data-view="home" title="Inicio" aria-label="Inicio"><span class="brand-mark"><i data-lucide="package" aria-hidden="true"></i></span><span class="brand-name">AUREUS</span></button>
+      <div class="rail-end">
         <div class="top-links" role="group" aria-label="Enlaces de Aureus">
-          <button id="open-discord" class="top-link" type="button" title="Entrar al servidor de Discord" aria-label="Entrar al servidor de Discord" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z"/><path d="M19 9h1a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v2.5L15.5 18H12"/></svg></button>
-          <button id="open-github" class="top-link" type="button" title="Ver el código de Aureus en GitHub" aria-label="Ver el código de Aureus en GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 7 3.5 12l5 5"/><path d="M15.5 7l5 5-5 5"/><path d="M13.5 4.5l-3 15"/></svg></button>
-          <button id="global-update" class="top-link global-update" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10.5l5 5 5-5"/><path d="M5 19.5h14"/></svg><span class="update-dot" aria-hidden="true"></span><b id="global-update-label"></b></button>
+          <button id="open-discord" class="top-link" type="button" title="Entrar al servidor de Discord" aria-label="Entrar al servidor de Discord" hidden><span class="brand-icon" data-brand="discord" aria-hidden="true"></span></button>
+          <button id="open-github" class="top-link" type="button" title="Ver el código de Aureus en GitHub" aria-label="Ver el código de Aureus en GitHub"><span class="brand-icon" data-brand="github" aria-hidden="true"></span></button>
+          <button id="global-update" class="top-link global-update" type="button" hidden><i data-lucide="download" aria-hidden="true"></i><span class="update-dot" aria-hidden="true"></span><b id="global-update-label"></b></button>
         </div>
-        <button id="account-menu" class="account" aria-label="Ver mi cuenta" title="Mi cuenta">
+        <button id="settings-menu-button" class="rail-btn rail-settings" type="button" title="Configuración" aria-label="Configuración" aria-haspopup="menu" aria-expanded="false" aria-controls="settings-menu"><i data-lucide="settings" aria-hidden="true"></i></button>
+        <button id="account-menu" class="account" type="button" aria-label="Mi cuenta" title="Mi cuenta" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu">
           <div class="avatar">?</div>
           <div><strong>Sin sesión</strong><small>Cuenta Microsoft</small></div>
         </button>
       </div>
     </aside>
+    <div id="settings-menu" class="rail-menu" role="menu" aria-label="Configuración" hidden>
+      <span class="rail-menu-label">CONFIGURACIÓN</span>
+      <button class="rail-menu-item" role="menuitem" data-go="instances"><i data-lucide="library" aria-hidden="true"></i><span>Biblioteca</span></button>
+      <button class="rail-menu-item" role="menuitem" data-go="servers"><i data-lucide="server" aria-hidden="true"></i><span>Servidores</span></button>
+      <button class="rail-menu-item" role="menuitem" data-go="performance"><i data-lucide="gauge" aria-hidden="true"></i><span>Rendimiento</span></button>
+      <button class="rail-menu-item" role="menuitem" data-go="settings"><i data-lucide="sliders-horizontal" aria-hidden="true"></i><span>Ajustes</span></button>
+      <button id="settings-menu-owner" class="rail-menu-item" role="menuitem" data-go="owner" hidden><i data-lucide="crown" aria-hidden="true"></i><span>Owner</span></button>
+      <div class="rail-menu-sep"></div>
+      <button id="menu-exit" class="rail-menu-item" role="menuitem"><i data-lucide="power" aria-hidden="true"></i><span>Salir de Aureus</span></button>
+    </div>
+    <div id="profile-menu" class="rail-menu" role="menu" aria-label="Mi cuenta" hidden>
+      <div class="rail-menu-head"><div class="menu-avatar" id="menu-account-avatar">?</div><div><strong id="menu-account-name">Sin sesión</strong><small id="menu-account-sub">Cuenta Microsoft</small></div></div>
+      <div id="quick-accounts" class="quick-accounts" role="group" aria-label="Cambiar de cuenta" hidden></div>
+      <div class="rail-menu-sep"></div>
+      <button class="rail-menu-item" role="menuitem" data-go="account"><i data-lucide="user-round" aria-hidden="true"></i><span>Gestionar cuenta</span></button>
+      <button id="menu-login" class="rail-menu-item login-action-add" role="menuitem"><i data-lucide="log-in" aria-hidden="true"></i><span id="menu-login-label">Iniciar sesión</span></button>
+      <button id="menu-logout" class="rail-menu-item danger-action" role="menuitem" hidden><i data-lucide="log-out" aria-hidden="true"></i><span>Cerrar sesión</span></button>
+    </div>
 
     <main>
+      <div class="view-top">
+      <button id="back-home" class="back-home" type="button" title="Volver a Inicio" aria-label="Volver a Inicio"><i data-lucide="arrow-left" aria-hidden="true"></i><span>Inicio</span></button>
+      <nav class="view-tabs" aria-label="Navegación principal">
+        <button class="nav-item" data-view="instances"><i data-lucide="library" aria-hidden="true"></i><span>Biblioteca</span></button>
+        <button class="nav-item" data-view="servers"><i data-lucide="server" aria-hidden="true"></i><span>Servidores</span></button>
+        <button class="nav-item" data-view="performance"><i data-lucide="gauge" aria-hidden="true"></i><span>Rendimiento</span></button>
+        <button class="nav-item" data-view="settings"><i data-lucide="sliders-horizontal" aria-hidden="true"></i><span>Ajustes</span></button>
+        <button id="owner-nav" class="nav-item owner-nav" data-view="owner" hidden><i data-lucide="crown" aria-hidden="true"></i><span>Owner</span></button>
+      </nav>
+      </div>
       <header class="page-header">
         <div><p class="eyebrow">AUREUS CLIENT</p><h1 id="page-title">Inicio</h1><p id="page-description">Prepara Minecraft para jugar con Aureus.</p></div>
-        <div class="header-actions"><span class="version">v0.4.2 · <span class="selected-version-label">1.21.11</span></span></div>
+        <div class="header-actions"><span class="version">v0.4.3 · <span class="selected-version-label">1.21.11</span></span></div>
       </header>
 
       <div id="notice" class="notice" role="status" aria-live="polite"><span id="notice-text">Comprobando tu instalación…</span><button id="notice-action" class="secondary notice-action" type="button" hidden></button></div>
@@ -45,46 +65,46 @@
         <article class="launcher-stage">
           <img id="custom-background" class="custom-background" alt="Imagen o GIF personalizado" hidden />
           <div class="stage-overlay"></div>
-          <div class="stage-media-actions"><label class="stage-tool">Personalizar portada<input id="background-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" /></label><button id="remove-background" class="stage-remove" title="Quitar portada" aria-label="Quitar portada">×</button></div>
-          <div class="stage-placeholder"><small>MINECRAFT <span class="selected-version-label">1.21.11</span></small><strong>Aureus</strong><span>Optimizado. Verificado. Listo.</span></div>
+          
+          <div class="stage-placeholder"><small>MINECRAFT <span class="selected-version-label">1.21.11</span></small><strong>Aureus</strong><span></span></div>
           <div class="stage-status"><strong id="health-label">REVISANDO</strong><small id="health-detail">Comprobando componentes</small><span id="java-status" hidden>Java…</span><span id="mc-status" hidden>Minecraft…</span><span id="mod-status" hidden>Aureus…</span></div>
-          <div class="stage-launch"><button class="primary play-action">PLAY</button><button id="kill-game" class="secondary danger-action" hidden>Cerrar Minecraft</button></div>
-          <div id="launch-progress" class="launch-progress" role="status" aria-live="polite" hidden>
-            <div class="launch-progress-head"><strong id="launch-stage">Preparando</strong><span id="launch-percent">0%</span></div>
-            <div class="launch-progress-track"><span id="launch-progress-bar"></span></div>
-            <p id="launch-detail">Comprobando componentes…</p>
-            <button id="cancel-launch" class="launch-cancel">Cancelar inicio</button>
-          </div>
+          <div class="stage-launch"><div class="play-slot"><button class="primary play-action">PLAY</button><div id="launch-progress" class="launch-progress" role="status" aria-live="polite" hidden><p id="launch-detail">Comprobando componentes…</p><div class="launch-progress-head"><strong id="launch-stage">Preparando</strong><span id="launch-percent">0%</span></div><div class="launch-progress-track"><span id="launch-progress-bar"></span></div><button id="cancel-launch" class="launch-cancel" type="button" title="Cancelar inicio" aria-label="Cancelar inicio"><i data-lucide="x" aria-hidden="true"></i></button></div></div><button id="kill-game" class="secondary danger-action" hidden><i data-lucide="power" aria-hidden="true"></i><span>Cerrar Minecraft</span></button></div>
         </article>
       </section>
 
       <section class="view" data-view-panel="instances">
-        <article class="panel library-primary advanced-only">
-          <div class="library-select"><label for="minecraft-version">Versión</label><select id="minecraft-version"><option value="1.21.11">1.21.11 · Predeterminada</option></select><label class="inline-check"><input id="show-snapshots" type="checkbox" /> Mostrar snapshots y versiones antiguas</label><small id="version-compatibility"></small></div>
-          <div class="library-select"><label for="managed-instance">Instancia</label><select id="managed-instance"><option value="">Instancia de la versión</option></select><small id="instance-mode"></small></div>
-          <button class="primary install-action">Preparar</button>
-        </article>
-        <article class="panel library-summary"><div><span class="panel-kicker">INSTANCIA ACTIVA</span><h3 id="instance-name">Aureus 1.21.11</h3></div><div><span>Ubicación</span><code id="minecraft-path">Buscando…</code></div><button id="open-content" class="secondary">Mods, packs y shaders</button></article>
-        <details id="library-tools" class="panel disclosure">
-          <summary>Herramientas avanzadas</summary>
-          <p>Administración, recuperación, registros y exportación de la instancia.</p>
-          <div class="tool-group"><span class="panel-kicker">MANTENIMIENTO</span><div class="compact-actions"><button id="verify-integrity" class="secondary">Verificar</button><button id="backup-instance" class="secondary">Respaldar</button><button id="restore-instance" class="secondary">Restaurar</button></div></div>
-          <div class="tool-group advanced-only"><span class="panel-kicker">GESTIONAR INSTANCIA</span><div class="compact-actions"><button id="duplicate-instance" class="secondary">Duplicar</button><button id="export-instance" class="secondary">Exportar</button><button id="import-instance" class="secondary">Importar</button><button id="delete-instance" class="secondary danger-action">Eliminar</button></div></div>
-          <div class="tool-group"><span class="panel-kicker">PROBLEMAS</span><div class="compact-actions"><button id="analyze-crash" class="secondary">Analizar cierre</button></div></div>
-          <div id="log-viewer" class="tool-group log-viewer">
-            <div class="panel-title"><span class="panel-kicker">REGISTROS Y CIERRES</span><div class="actions"><select id="log-file" aria-label="Registro a mostrar"><option value="">Sin registros</option></select><button id="refresh-logs" class="secondary">Actualizar</button><button id="copy-log" class="primary" disabled>Copiar</button></div></div>
-            <p id="log-meta" class="muted-copy">Los tokens de sesión y tu carpeta personal se ocultan antes de mostrar o copiar.</p>
-            <pre id="log-output" class="log-output" tabindex="0" aria-label="Contenido del registro"></pre>
+        <article class="panel card advanced-only">
+          <div class="card-head"><i data-lucide="package" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">VERSIÓN</span><h3>Versión e instancia</h3><p>Elige qué versión de Minecraft preparar y en qué instancia.</p></div><div class="card-action"><button class="primary install-action">Preparar</button></div></div>
+          <div class="card-body library-primary">
+            <div class="library-select"><label for="minecraft-version">Versión</label><select id="minecraft-version"><option value="1.21.11">1.21.11 · Predeterminada</option></select><label class="inline-check"><input id="show-snapshots" type="checkbox" /> Mostrar snapshots y versiones antiguas</label><small id="version-compatibility"></small></div>
+            <div class="library-select"><label for="managed-instance">Instancia</label><select id="managed-instance"><option value="">Instancia de la versión</option></select><small id="instance-mode"></small></div>
           </div>
+        </article>
+        <article class="panel card">
+          <div class="card-head"><i data-lucide="folder-open" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">INSTANCIA ACTIVA</span><h3 id="instance-name">Aureus 1.21.11</h3><p><code id="minecraft-path">Buscando…</code></p></div><div class="card-action"><button id="open-content" class="secondary">Mods, packs y shaders</button></div></div>
+        </article>
+        <details id="library-tools" class="panel card disclosure">
+          <summary class="card-head"><i data-lucide="wrench" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">HERRAMIENTAS</span><h3>Herramientas avanzadas</h3><p>Administración, recuperación, registros y exportación de la instancia.</p></div></summary>
+          <div class="card-row"><i data-lucide="shield-check" aria-hidden="true"></i><div class="card-text"><strong>Mantenimiento</strong><small>Comprueba los archivos, crea una copia o recupera la última.</small></div><div class="card-controls"><button id="verify-integrity" class="secondary">Verificar</button><button id="backup-instance" class="secondary">Respaldar</button><button id="restore-instance" class="secondary">Restaurar</button></div></div>
+          <div class="card-row advanced-only"><i data-lucide="copy" aria-hidden="true"></i><div class="card-text"><strong>Gestionar instancia</strong><small>Duplica, exporta, importa o elimina esta instancia.</small></div><div class="card-controls"><button id="duplicate-instance" class="secondary">Duplicar</button><button id="export-instance" class="secondary">Exportar</button><button id="import-instance" class="secondary">Importar</button><button id="delete-instance" class="secondary danger-action">Eliminar</button></div></div>
+          <div class="card-row"><i data-lucide="stethoscope" aria-hidden="true"></i><div class="card-text"><strong>Diagnóstico</strong><small>Java, Fabric y registros del juego.</small></div><div class="card-controls"><button id="run-diagnostics" class="secondary">Ejecutar</button></div><div class="card-wide"><pre id="diagnostics-output" class="diagnostics-output" hidden></pre></div></div>
+          <div class="card-row"><i data-lucide="file-search" aria-hidden="true"></i><div class="card-text"><strong>Analizar cierre</strong><small>Busca la causa del último cierre inesperado de Minecraft.</small></div><div class="card-controls"><button id="analyze-crash" class="secondary">Analizar</button></div></div>
+          <div class="card-row log-viewer" id="log-viewer"><i data-lucide="scroll-text" aria-hidden="true"></i><div class="card-text"><strong>Registros y cierres</strong><small id="log-meta">Los tokens de sesión y tu carpeta personal se ocultan antes de mostrar o copiar.</small></div><div class="card-controls"><select id="log-file" aria-label="Registro a mostrar"><option value="">Sin registros</option></select><button id="refresh-logs" class="secondary">Actualizar</button><button id="copy-log" class="secondary" disabled>Copiar</button></div><div class="card-wide"><pre id="log-output" class="log-output" tabindex="0" aria-label="Contenido del registro"></pre></div></div>
         </details>
-        <article id="content-manager" class="panel content-manager" hidden><div class="panel-title"><div><span class="panel-kicker">CONTENIDO INSTALADO</span><h3>Mods, recursos, shaders y datapacks</h3></div><button id="close-content" class="secondary">Cerrar</button></div><div class="content-search advanced-only"><input id="mod-search" type="search" placeholder="Buscar mods compatibles en Modrinth" /><button id="search-mods" class="secondary">Buscar</button></div><div id="mod-search-results" class="content-list advanced-only" hidden></div><div id="content-list" class="content-list"><p class="muted-copy">Preparando inventario…</p></div></article>
+        <article id="content-manager" class="panel card content-manager" hidden>
+          <div class="card-head"><i data-lucide="puzzle" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">CONTENIDO INSTALADO</span><h3>Mods, recursos, shaders y datapacks</h3></div><div class="card-action"><button id="close-content" class="secondary">Cerrar</button></div></div>
+          <div class="card-body"><div class="content-search advanced-only"><input id="mod-search" type="search" placeholder="Buscar mods compatibles en Modrinth" /><button id="search-mods" class="secondary">Buscar</button></div><div id="mod-search-results" class="content-list advanced-only" hidden></div><div id="content-list" class="content-list"><p class="muted-copy">Preparando inventario…</p></div></div>
+        </article>
         <article id="recovery-result" class="panel recovery-result" hidden></article>
       </section>
 
       <section class="view" data-view-panel="servers">
-        <div class="view-toolbar"><button id="ping-all-servers" class="secondary" hidden>Actualizar todos</button><button id="show-server-form" class="primary advanced-only">Añadir servidor</button></div>
+        <article class="panel card network-only">
+          <label class="card-head card-head-toggle"><i data-lucide="cloud-download" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">SERVIDORES</span><h3>Preparar en segundo plano</h3><p>Al abrir Aureus descarga los cambios de tu servidor para que Jugar sea inmediato.</p></div><div class="card-action"><input id="network-prefetch" type="checkbox" role="switch" checked /></div></label>
+        </article>
+        <div class="view-toolbar"><button id="ping-all-servers" class="secondary" hidden>Actualizar todos</button></div>
         <article id="network-servers" class="panel network-panel" aria-live="polite" hidden></article>
-        <article class="panel advanced-only"><div id="server-list" class="content-list server-list"><p class="muted-copy">Todavía no añadiste servidores.</p></div></article>
+        <article class="panel card advanced-only"><div class="card-head"><i data-lucide="server" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">TUS SERVIDORES</span><h3>Servidores guardados</h3><p>Comprueba si están en línea y entra directo desde Aureus.</p></div><div class="card-action"><button id="show-server-form" class="secondary">Añadir servidor</button></div></div><div class="card-body"><div id="server-list" class="content-list server-list"><p class="muted-copy">Todavía no añadiste servidores.</p></div></div></article>
         <article id="server-form-panel" class="panel server-form advanced-only" hidden>
           <form id="server-form" class="server-form-row">
             <div class="library-select"><label for="server-name">Nombre</label><input id="server-name" maxlength="48" placeholder="Mi servidor" /></div>
@@ -96,104 +116,62 @@
       </section>
 
       <section class="view" data-view-panel="performance">
-        <article class="panel performance-layout">
-          <div class="control-panel">
-            <label for="profile">Perfil de rendimiento</label>
-            <select id="profile"><option value="custom" selected>Personalizado</option><option value="competitive">Competitivo PvP</option><option value="memory_saver">RAM mínima</option><option value="battery">Modo batería</option><option value="max">Máximo FPS</option><option value="balanced">Equilibrado</option><option value="quality">Calidad visual</option></select>
-            <div id="profile-info" class="profile-info"></div>
-            <div class="advanced-setting recommended-profile"><div><strong>Perfil recomendado</strong><small id="hardware-summary">Detectando memoria y procesador…</small></div><button id="recommend-profile" class="secondary" disabled>Aplicar</button></div>
-          </div>
-          <div class="control-panel">
-            <div class="label-row"><label for="memory">Memoria asignada</label><output id="memory-value">4 GB</output></div>
-            <input id="memory" type="range" min="2" max="16" value="5" />
-            <div class="range-labels"><span>2 GB</span><span>16 GB</span></div>
-            <p>Más memoria no siempre significa más FPS. Para la mayoría de instalaciones, 4–6 GB es suficiente.</p>
-          </div>
+        <article class="panel card">
+          <div class="card-head"><i data-lucide="gauge" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">RENDIMIENTO</span><h3>Perfil y memoria</h3><p>Elige un perfil, aplica el recomendado para tu equipo y reparte la memoria.</p></div></div>
+          <div class="card-row"><i data-lucide="sliders-horizontal" aria-hidden="true"></i><div class="card-text"><strong>Perfil de rendimiento</strong><small id="profile-info"></small></div><div class="card-controls"><select id="profile"><option value="custom" selected>Personalizado</option><option value="competitive">Competitivo PvP</option><option value="memory_saver">RAM mínima</option><option value="battery">Modo batería</option><option value="max">Máximo FPS</option><option value="balanced">Equilibrado</option><option value="quality">Calidad visual</option></select></div></div>
+          <div class="card-row"><i data-lucide="sparkles" aria-hidden="true"></i><div class="card-text"><strong>Perfil recomendado</strong><small id="hardware-summary">Detectando memoria y procesador…</small></div><div class="card-controls"><button id="recommend-profile" class="secondary" disabled>Aplicar</button></div></div>
+          <div class="card-row memory-row"><i data-lucide="memory-stick" aria-hidden="true"></i><div class="card-text"><strong>Memoria asignada</strong><small>Más memoria no siempre significa más FPS. Para la mayoría de instalaciones, 4–6 GB es suficiente.</small></div><div class="card-controls"><output id="memory-value">4 GB</output></div><div class="card-wide"><input id="memory" type="range" min="2" max="16" value="5" aria-label="Memoria asignada" /><div class="range-labels"><span>2 GB</span><span>16 GB</span></div></div></div>
         </article>
-        <article class="panel game-modes">
-          <div class="panel-title"><div><span class="panel-kicker">MODOS DE JUEGO</span><h3>HUD y keybinds por modo</h3></div></div>
-          <p class="muted-copy">Usar aplica el HUD y los keybinds del modo a esta instancia. Guardar actual copia lo que configuraste dentro del juego para volver a usarlo después.</p>
-          <div id="game-mode-list" class="content-list"><p class="muted-copy">Cargando modos…</p></div>
+        <article class="panel card game-modes">
+          <div class="card-head"><i data-lucide="gamepad-2" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">MODOS DE JUEGO</span><h3>HUD y keybinds por modo</h3><p>Usar aplica el HUD y los keybinds del modo a esta instancia. Guardar actual copia lo que configuraste dentro del juego para volver a usarlo después.</p></div></div>
+          <div class="card-body"><div id="game-mode-list" class="content-list"><p class="muted-copy">Cargando modos…</p></div></div>
         </article>
-        <details id="performance-advanced" class="panel disclosure">
-          <summary>Avanzado</summary>
-          <p>Java, mediciones de FPS y opciones para quien quiere afinar más.</p>
-          <div class="tool-group java-settings">
-            <div class="panel-title"><span class="panel-kicker">JAVA DE LA INSTANCIA</span><div id="java-presets" class="actions" role="group" aria-label="Presets de argumentos de Java"></div></div>
-            <p id="java-preset-info" class="muted-copy">Los presets cambian solo los argumentos de Java. La memoria se ajusta arriba, en Memoria asignada.</p>
-            <label for="jvm-args">Argumentos JVM, uno por línea</label>
-            <textarea id="jvm-args" rows="5" spellcheck="false" placeholder="-XX:+UseG1GC"></textarea>
-            <div class="java-actions"><small id="java-feedback" class="muted-copy">Se guardan al salir del cuadro. Solo se aceptan opciones de rendimiento (-XX:, -Xss, -Xmn).</small></div>
-          </div>
-          <div class="tool-group benchmark-ab">
-            <span class="panel-kicker">MEDICIONES DE FPS</span>
-            <div class="advanced-setting"><div><strong>Última partida</strong><small id="benchmark-summary">Juega al menos 20 segundos para crear una medición.</small></div><button id="read-benchmark" class="secondary">Ver resultado</button></div>
-            <p class="muted-copy">Para comparar: guarda la medición con un nombre, cambia mods, Java o modo, juega otra vez en el mismo lugar, guarda y compara.</p>
-            <form id="benchmark-form" class="server-form-row">
-              <div class="library-select"><label for="benchmark-label">Nombre de la medición</label><input id="benchmark-label" maxlength="48" placeholder="Antes de quitar shaders" /></div>
-              <div></div>
-              <button id="save-baseline" class="primary" type="submit">Guardar medición</button>
-            </form>
-            <div class="benchmark-pickers">
-              <div class="library-select"><label for="benchmark-before">Antes</label><select id="benchmark-before"></select></div>
-              <div class="library-select"><label for="benchmark-after">Después</label><select id="benchmark-after"></select></div>
-              <button id="compare-benchmark" class="secondary">Comparar</button>
-            </div>
-            <div id="benchmark-comparison" class="benchmark-result muted-copy">Guarda al menos dos mediciones para compararlas.</div>
-          </div>
-          <div class="tool-group">
-            <span class="panel-kicker">INSTANCIA Y EQUIPO</span>
-            <div class="advanced-setting"><div><strong>Carga de mods</strong><small id="mod-impact-summary">Compara tamaño, cantidad y componentes visuales con métricas reales.</small></div><button id="analyze-mod-impact" class="secondary">Analizar</button></div>
-            <div class="advanced-setting"><div><strong>Consumo de Minecraft</strong><small id="telemetry-summary">Abre esta sección mientras juegas para ver la memoria y el CPU que usa Minecraft.</small></div></div>
-          </div>
-          <div class="tool-group performance-bundle advanced-only">
-            <span class="panel-kicker">OPTIMIZACIÓN EXPERIMENTAL · 1.21.11</span>
-            <p class="muted-copy">Debugify y FPSFlow se incluyen en la preparación normal. Los experimentales permanecen apagados hasta que los instales aquí.</p>
-            <div class="experimental-mods"><label><input id="enable-bura" type="checkbox" /> Bura · chunks/FPS (alpha)</label><label><input id="enable-rhenium" type="checkbox" /> Rhenium · granjas/entidades</label><button id="apply-performance-mods" class="secondary">Instalar seleccionados</button></div>
-          </div>
-          <div class="tool-group">
-            <span class="panel-kicker">PERFIL PORTÁTIL</span>
-            <div class="advanced-setting"><div><strong>Compartir configuración</strong><small>Exporta rendimiento, memoria, JVM y HUD sin incluir tu cuenta ni mundos.</small></div><div class="actions"><button id="export-profile" class="secondary">Exportar perfil</button><button id="import-profile" class="secondary">Importar perfil</button></div></div>
-          </div>
-          <div class="tool-group feature-list">
-            <span class="panel-kicker">INCLUIDO EN EL MOD</span>
-            <div class="feature-tags"><span>FPS y frametime</span><span>CPS</span><span>Ping</span><span>Armadura</span><span>Cooldown</span><span>Efectos</span><span>Memoria</span><span>Limitador de partículas</span></div>
-          </div>
+        <details id="performance-advanced" class="panel card disclosure">
+          <summary class="card-head"><i data-lucide="settings-2" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">AVANZADO</span><h3>Opciones avanzadas</h3><p>Java, mediciones de FPS y opciones para quien quiere afinar más.</p></div></summary>
+          <div class="card-row java-settings"><i data-lucide="coffee" aria-hidden="true"></i><div class="card-text"><strong>Java de la instancia</strong><small id="java-preset-info">Los presets cambian solo los argumentos de Java. La memoria se ajusta arriba, en Memoria asignada.</small></div><div class="card-wide"><div id="java-presets" class="card-controls card-controls-start" role="group" aria-label="Presets de argumentos de Java"></div><label for="jvm-args">Argumentos JVM, uno por línea</label><textarea id="jvm-args" rows="5" spellcheck="false" placeholder="-XX:+UseG1GC"></textarea><small id="java-feedback" class="muted-copy">Se guardan al salir del cuadro. Solo se aceptan opciones de rendimiento (-XX:, -Xss, -Xmn).</small></div></div>
+          <div class="card-row"><i data-lucide="activity" aria-hidden="true"></i><div class="card-text"><strong>Última partida</strong><small id="benchmark-summary">Juega al menos 20 segundos para crear una medición.</small></div><div class="card-controls"><button id="read-benchmark" class="secondary">Ver resultado</button></div></div>
+          <div class="card-row benchmark-ab"><i data-lucide="git-compare" aria-hidden="true"></i><div class="card-text"><strong>Comparar mediciones</strong><small>Guarda la medición con un nombre, cambia mods, Java o modo, juega otra vez en el mismo lugar, guarda y compara.</small></div><div class="card-wide"><form id="benchmark-form" class="server-form-row"><div class="library-select"><label for="benchmark-label">Nombre de la medición</label><input id="benchmark-label" maxlength="48" placeholder="Antes de quitar shaders" /></div><div></div><button id="save-baseline" class="secondary" type="submit">Guardar medición</button></form><div class="benchmark-pickers"><div class="library-select"><label for="benchmark-before">Antes</label><select id="benchmark-before"></select></div><div class="library-select"><label for="benchmark-after">Después</label><select id="benchmark-after"></select></div><button id="compare-benchmark" class="secondary">Comparar</button></div><div id="benchmark-comparison" class="benchmark-result muted-copy">Guarda al menos dos mediciones para compararlas.</div></div></div>
+          <div class="card-row"><i data-lucide="package-search" aria-hidden="true"></i><div class="card-text"><strong>Carga de mods</strong><small id="mod-impact-summary">Compara tamaño, cantidad y componentes visuales con métricas reales.</small></div><div class="card-controls"><button id="analyze-mod-impact" class="secondary">Analizar</button></div></div>
+          <div class="card-row"><i data-lucide="cpu" aria-hidden="true"></i><div class="card-text"><strong>Consumo de Minecraft</strong><small id="telemetry-summary">Abre esta sección mientras juegas para ver la memoria y el CPU que usa Minecraft.</small></div></div>
+          <div class="card-row performance-bundle advanced-only"><i data-lucide="flask-conical" aria-hidden="true"></i><div class="card-text"><strong>Optimización experimental · 1.21.11</strong><small>Debugify y FPSFlow se incluyen en la preparación normal. Los experimentales permanecen apagados hasta que los instales aquí.</small></div><div class="card-controls"><button id="apply-performance-mods" class="secondary">Instalar seleccionados</button></div><div class="card-wide"><div class="experimental-mods"><label><input id="enable-bura" type="checkbox" /> Bura · chunks/FPS (alpha)</label><label><input id="enable-rhenium" type="checkbox" /> Rhenium · granjas/entidades</label></div></div></div>
+          <div class="card-row"><i data-lucide="share-2" aria-hidden="true"></i><div class="card-text"><strong>Compartir configuración</strong><small>Exporta rendimiento, memoria, JVM y HUD sin incluir tu cuenta ni mundos.</small></div><div class="card-controls"><button id="export-profile" class="secondary">Exportar perfil</button><button id="import-profile" class="secondary">Importar perfil</button></div></div>
+          <div class="card-row feature-list"><i data-lucide="list-checks" aria-hidden="true"></i><div class="card-text"><strong>Incluido en el mod</strong><small>Funciones de HUD y rendimiento que trae Aureus.</small></div><div class="card-wide"><div class="feature-tags"><span>FPS y frametime</span><span>CPS</span><span>Ping</span><span>Armadura</span><span>Cooldown</span><span>Efectos</span><span>Memoria</span><span>Limitador de partículas</span></div></div></div>
         </details>
       </section>
 
 
       <section class="view" data-view-panel="settings">
-        <article class="panel essential-settings">
-          <label><span><strong>Actualizaciones automáticas</strong><small>Comprobar al abrir Aureus</small></span><input id="update-check" type="checkbox" role="switch" checked /></label>
-          <label><span><strong>Interfaz compacta</strong><small>Reduce espacios y tamaños</small></span><input id="compact-mode" type="checkbox" role="switch" /></label>
-          <label id="discord-enabled-row" hidden><span><strong>Discord Rich Presence</strong><small>Muestra en Discord que juegas con Aureus, con versión y modo</small></span><input id="discord-enabled" type="checkbox" role="switch" /></label>
-          <label id="discord-server-row" class="sub-setting" hidden><span><strong>Mostrar el servidor en Discord</strong><small>Incluye la dirección del servidor en tu actividad</small></span><input id="discord-server" type="checkbox" role="switch" /></label>
-          <label class="network-only"><span><strong>Preparar servidores en segundo plano</strong><small>Al abrir Aureus descarga los cambios de tu servidor para que Jugar sea inmediato</small></span><input id="network-prefetch" type="checkbox" role="switch" checked /></label>
-          <label class="network-only"><span><strong>Herramientas avanzadas</strong><small>Muestra versiones, Modrinth, importar/exportar y servidores propios</small></span><input id="advanced-tools" type="checkbox" role="switch" /></label>
+        <article class="panel card settings-general">
+          <div class="card-head"><i data-lucide="download" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">ACTUALIZACIONES</span><h3 id="updater-title">Aureus está actualizado</h3><p id="updater-status">La comprobación automática está activa.</p><div class="update-progress" id="update-progress" hidden><span id="update-progress-bar"></span></div></div><div class="card-action"><button id="check-update-now" class="secondary">Comprobar</button></div></div>
+          <label class="card-row"><i data-lucide="refresh-cw" aria-hidden="true"></i><div class="card-text"><strong>Actualizaciones automáticas</strong><small>Comprobar al abrir Aureus</small></div><div class="card-controls"><input id="update-check" type="checkbox" role="switch" checked /></div></label>
+          <label class="card-row" id="discord-enabled-row" hidden><span class="brand-icon" data-brand="discord" aria-hidden="true"></span><div class="card-text"><strong>Discord Rich Presence</strong><small>Muestra en Discord que juegas con Aureus, con versión y modo</small></div><div class="card-controls"><input id="discord-enabled" type="checkbox" role="switch" /></div></label>
+          <label class="card-row sub-row" id="discord-server-row" hidden><i data-lucide="server" aria-hidden="true"></i><div class="card-text"><strong>Mostrar el servidor en Discord</strong><small>Incluye la dirección del servidor en tu actividad</small></div><div class="card-controls"><input id="discord-server" type="checkbox" role="switch" /></div></label>
         </article>
-        <article class="panel updater-simple"><div><span class="panel-kicker">ACTUALIZACIONES</span><h3 id="updater-title">Aureus está actualizado</h3><p id="updater-status">La comprobación automática está activa.</p><div class="update-progress" id="update-progress" hidden><span id="update-progress-bar"></span></div></div><button id="check-update-now" class="secondary">Comprobar</button></article>
-        <article id="owner-connect-card" class="panel settings-row owner-connect advanced-only"><div><span class="panel-kicker">OWNER</span><h3 id="owner-connect-title">Administra tu red desde aquí</h3><p id="owner-connect-copy">Conecta tu cuenta de GitHub para editar tus servidores y publicarlos. Tus jugadores no ven esta sección.</p></div><button id="owner-connect" class="primary">Conectar GitHub</button></article>
-        <details class="panel disclosure">
-          <summary>Opciones avanzadas</summary>
-          <div class="advanced-setting"><div><strong>Diagnóstico</strong><small>Java, Fabric y registros del juego</small></div><button id="run-diagnostics" class="secondary">Ejecutar</button></div>
-          <div class="advanced-setting"><div><strong>Archivos temporales</strong><small>Limpia descargas incompletas sin tocar mundos ni mods personales</small></div><button id="clean-caches" class="secondary">Limpiar</button></div>
-          <pre id="diagnostics-output" hidden></pre>
-          <div class="technical-inline"><span>Launcher 0.4.2</span><span id="client-id">Cargando…</span></div>
+        <article class="panel card network-only">
+          <label class="card-head card-head-toggle"><i data-lucide="wrench" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">HERRAMIENTAS</span><h3>Herramientas avanzadas</h3><p>Muestra versiones, Modrinth, importar/exportar y servidores propios.</p></div><div class="card-action"><input id="advanced-tools" type="checkbox" role="switch" /></div></label>
+        </article>
+        <article id="owner-connect-card" class="panel card owner-connect advanced-only">
+          <div class="card-head"><span class="brand-icon" data-brand="github" aria-hidden="true"></span><div class="card-text"><span class="panel-kicker">OWNER</span><h3 id="owner-connect-title">Administra tu red desde aquí</h3><p id="owner-connect-copy">Conecta tu cuenta de GitHub para editar tus servidores y publicarlos. Tus jugadores no ven esta sección.</p></div><div class="card-action"><button id="owner-connect" class="primary">Conectar GitHub</button></div></div>
+        </article>
+        <details class="panel card disclosure">
+          <summary class="card-head"><i data-lucide="settings-2" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">AVANZADO</span><h3>Opciones avanzadas</h3><p>Mantenimiento del launcher e información para soporte.</p></div></summary>
+          <div class="card-row"><i data-lucide="trash-2" aria-hidden="true"></i><div class="card-text"><strong>Archivos temporales</strong><small>Limpia descargas incompletas sin tocar mundos ni mods personales.</small></div><div class="card-controls"><button id="clean-caches" class="secondary">Limpiar</button></div></div>
+          <div class="card-row"><i data-lucide="info" aria-hidden="true"></i><div class="card-text"><strong>Launcher 0.4.3</strong><small id="client-id">Cargando…</small></div></div>
         </details>
       </section>
 
       <section class="view owner-view" data-view-panel="owner">
+        <article class="panel card owner-cover"><div class="card-head"><i data-lucide="image-plus" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">PORTADA DE INICIO</span><h3>Personalizar portada</h3><p>Imagen o GIF de fondo para la pantalla de Inicio en este equipo. Para que la vean tus jugadores, usa «Fondo de Inicio» en la configuración de tu red.</p></div><div class="card-action"><label class="secondary file-button"><i data-lucide="image-plus" aria-hidden="true"></i><span>Elegir imagen</span><input id="background-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" /></label><button id="remove-background" class="secondary danger-action" type="button" hidden><i data-lucide="x" aria-hidden="true"></i><span>Quitar</span></button></div></div></article>
         <div id="owner-root" class="settings-stack"><p class="muted-copy">Comprobando tu acceso de owner…</p></div>
       </section>
 
       <section class="view" data-view-panel="account">
         <div class="section-heading"><div><span class="badge muted">IDENTIDAD</span><h2>Cuenta</h2><p>Gestiona la cuenta autorizada para jugar Minecraft Java.</p></div></div>
         <div class="settings-stack">
-          <article class="panel account-hero"><div class="large-avatar">?</div><div><span class="panel-kicker">MICROSOFT</span><h3 id="account-name">Sin sesión iniciada</h3><p id="account-status-copy">Conecta la cuenta que compró Minecraft Java. Aureus nunca recibe ni guarda tu contraseña.</p></div><button class="primary login-action">Iniciar con Microsoft</button></article>
+          <article class="panel account-hero"><div class="large-avatar">?</div><div><span class="panel-kicker">MICROSOFT</span><h3 id="account-name">Sin sesión iniciada</h3><p id="account-status-copy">Conecta la cuenta que compró Minecraft Java. Aureus nunca recibe ni guarda tu contraseña.</p></div><button class="primary login-action"><i data-lucide="log-in" aria-hidden="true"></i><span class="btn-label">Iniciar con Microsoft</span></button></article>
           <article class="panel skin-preview"><div class="skin-canvas"><span>♙</span><small>Vista previa local</small></div><div><span class="panel-kicker">SKIN</span><h3 id="skin-name">Sin skin importada</h3><p>Selecciona una skin PNG de 64×64. Aureus la sube a tu cuenta de Minecraft y la verás al entrar al juego.</p><label class="skin-variant"><input id="skin-slim" type="checkbox" /> Brazos delgados (modelo Alex)</label><label class="primary file-button">Importar PNG<input id="skin-file" type="file" accept="image/png" /></label></div></article>
           <article class="panel technical"><span class="panel-kicker">ESTADO DE ACCESO</span><div class="detail-list"><div><span>Microsoft</span><b id="microsoft-state">No conectado</b></div><div><span>Minecraft Java</span><b id="license-state">Sin verificar</b></div></div></article>
-          <article class="panel"><div class="panel-title"><div><span class="panel-kicker">CUENTAS GUARDADAS</span><h3>Cambiar de cuenta</h3></div><div class="actions"><button class="secondary login-action-add">Añadir cuenta</button><button id="logout-account" class="secondary">Cerrar sesión</button></div></div><div id="account-list" class="content-list"><p class="muted-copy">No hay otras cuentas guardadas.</p></div></article>
+          <article class="panel"><div class="panel-title"><div><span class="panel-kicker">CUENTAS GUARDADAS</span><h3>Cambiar de cuenta</h3></div><div class="actions"><button class="secondary login-action-add"><i data-lucide="user-plus" aria-hidden="true"></i><span>Añadir cuenta</span></button><button id="logout-account" class="secondary"><i data-lucide="log-out" aria-hidden="true"></i><span>Cerrar sesión</span></button></div></div><div id="account-list" class="content-list"><p class="muted-copy">No hay otras cuentas guardadas.</p></div></article>
         </div>
       </section>
     </main>
