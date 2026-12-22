@@ -6,7 +6,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import { exit, relaunch } from "@tauri-apps/plugin-process";
 import { siDiscord, siGithub } from "simple-icons";
 import { loadOwnerPanel, setupOwner } from "./owner";
-import { paintAvatar, renderSkinBody, renderSkinHead } from "./skin-head";
+import { paintAvatar, renderSkinBody, renderSkinHead, SkinViewer } from "./skin-head";
 
 type Status = { clientId: string; minecraftVersion: string; minecraftDirectory: string | null; modInstalled: boolean; javaAvailable: boolean; fabricInstalled: boolean; fabricApiInstalled: boolean };
 type LoginStart = { authorizationUrl: string };
@@ -253,7 +253,33 @@ function displayBackground(blob: Blob | null) {
 function displaySkin(blob: Blob | null, name = "Skin importada", slim?: boolean) {
   if (!blob) return;
   el("#skin-name").textContent = name;
-  void renderSkinBody(blob, slim).then(body => { if (!minecraftSession) paintSkinPreview(body); }).catch(() => undefined);
+  if (previewOwner !== "local") resetSkinModel();
+  previewOwner = "local";
+  void showSkinModel(blob, slim, () => !minecraftSession);
+}
+
+// Vista previa que se gira con el puntero. La imagen fija guardada se muestra
+// mientras llega la skin, y el visor la reemplaza en cuanto puede dibujarla.
+let skinViewerInstance: SkinViewer | null = null;
+const skinViewer = () => (skinViewerInstance ??= new SkinViewer(el(".skin-canvas")));
+let previewSkin: Blob | null = null;
+let previewOwner: string | null = null; // uuid de la cuenta o "local"
+
+function resetSkinModel() {
+  void skinViewerInstance?.setSkin(null);
+  previewSkin = null;
+}
+
+async function showSkinModel(png: Blob, slim: boolean | undefined, stillWanted: () => boolean) {
+  const viewer = skinViewer();
+  const shown = await viewer.setSkin(png, slim);
+  if (!stillWanted()) return;
+  if (!shown) return;
+  previewSkin = png;
+  const canvas = el(".skin-canvas");
+  canvas.style.removeProperty("background-image");
+  canvas.classList.add("has-skin");
+  el<HTMLInputElement>("#skin-slim").checked = viewer.isSlim;
 }
 
 type NoticeAction = { label: string; run: () => unknown };
@@ -1426,6 +1452,8 @@ function setAccountSkinView(view: SkinView, uuid: string, image: string) {
 
 function paintSkinPreview(body: string | null) {
   const canvas = el(".skin-canvas");
+  // Si el visor ya dibuja la skin, la imagen fija no hace falta.
+  if (skinViewerInstance?.hasSkin) return;
   if (body) {
     canvas.style.backgroundImage = `url("${body}")`;
     canvas.classList.add("has-skin");
@@ -1446,8 +1474,11 @@ function showAccountHead(session: MinecraftSession) {
   paint(cachedSkinView("head", session.uuid));
   void accountSkinView("head", session.uuid).then(head => { if (current()) paint(head); });
   // La vista previa de la cuenta muestra el cuerpo completo de la skin que tiene puesta.
+  if (previewOwner !== session.uuid) resetSkinModel();
+  previewOwner = session.uuid;
   paintSkinPreview(cachedSkinView("body", session.uuid));
   void accountSkinView("body", session.uuid).then(body => { if (current()) paintSkinPreview(body); });
+  void accountSkinTexture(session.uuid).then(png => { if (png && current()) void showSkinModel(png, undefined, current); }).catch(() => undefined);
 }
 
 function applyMinecraftSession(session: MinecraftSession) {
@@ -1474,6 +1505,8 @@ function clearMinecraftSession() {
   el(".account small").textContent = "Cuenta Microsoft";
   accountAvatarNodes().forEach(node => paintAvatar(node, "?", null));
   // Sin cuenta, la vista previa vuelve a la skin importada en este equipo, si hay.
+  resetSkinModel();
+  previewOwner = null;
   paintSkinPreview(null);
   void loadAsset("local-skin").then(skin => displaySkin(skin, localStorage.getItem("aureus.skinName") ?? "Skin importada")).catch(() => undefined);
   el("#menu-account-name").textContent = "Sin sesión";
@@ -1892,6 +1925,32 @@ window.addEventListener("DOMContentLoaded", async () => {
       showNotice(`No se pudo quitar la portada: ${String(error)}`, "error");
     }
   });
+  // Brazos delgados: cambia la vista previa al momento y, con una cuenta
+  // activa, vuelve a subir la misma skin a Mojang con el otro modelo.
+  const slimToggle = el<HTMLInputElement>("#skin-slim");
+  slimToggle.addEventListener("change", async () => {
+    const slim = slimToggle.checked;
+    skinViewer().setSlim(slim);
+    const session = minecraftSession;
+    const skin = previewSkin;
+    if (!session || !skin) return;
+    slimToggle.disabled = true;
+    showNotice(slim ? "Cambiando a brazos delgados…" : "Cambiando a brazos normales…");
+    try {
+      const png = Array.from(new Uint8Array(await skin.arrayBuffer()));
+      await invoke<string>("upload_minecraft_skin", { png, slim });
+      const [head, body] = await Promise.all([renderSkinHead(skin), renderSkinBody(skin, slim)]);
+      setAccountSkinView("head", session.uuid, head);
+      setAccountSkinView("body", session.uuid, body);
+      showNotice(`Modelo de brazos ${slim ? "delgados" : "normales"} guardado en tu cuenta. Se verá al entrar al juego.`, "success");
+    } catch (error) {
+      slimToggle.checked = !slim;
+      skinViewer().setSlim(!slim);
+      showNotice(`No se pudo cambiar el modelo: ${String(error)}`, "error");
+    } finally {
+      slimToggle.disabled = false;
+    }
+  });
   el<HTMLInputElement>("#skin-file").addEventListener("change", async event => {
     const file = (event.target as HTMLInputElement).files?.[0];
     if (!file) return;
@@ -1910,11 +1969,13 @@ window.addEventListener("DOMContentLoaded", async () => {
       // Mojang tarda en publicar la skin nueva, así que cabeza y cuerpo se arman con el archivo subido.
       const session = minecraftSession;
       if (session) {
+        skinTextureRequests.set(session.uuid, Promise.resolve(file));
         void Promise.all([renderSkinHead(file), renderSkinBody(file, slim)]).then(([head, body]) => {
           setAccountSkinView("head", session.uuid, head);
           setAccountSkinView("body", session.uuid, body);
           if (minecraftSession?.uuid === session.uuid) showAccountHead(session);
         }).catch(() => undefined);
+        void showSkinModel(file, slim, () => minecraftSession?.uuid === session.uuid);
       } else {
         displaySkin(file, file.name, slim);
       }
