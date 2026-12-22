@@ -1,6 +1,6 @@
 // Pruebas del generador de la red: node --test scripts/network.test.mjs
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -98,6 +98,30 @@ test("los nombres publicados no tienen puntos que GitHub cambiaría", () => {
   assert.equal(assetName("network", "branding/16 jul 2026, 11_45_00 a.m..png", hash), "network--0123456789ab--branding__16_jul_2026__11_45_00_a.m.png");
   assert.equal(assetName("lobby", "config/.oculto/a.json", hash), "lobby--0123456789ab--config__oculto__a.json");
   assert.equal(assetName("lobby", "mods/sodium-0.6.jar", hash), "lobby--0123456789ab--mods__sodium-0.6.jar");
+});
+
+test("el fondo acepta GIF y video; el logo solo imágenes fijas", async () => {
+  const source = await mkdtemp(join(tmpdir(), "aureus-media-src-"));
+  const out = await mkdtemp(join(tmpdir(), "aureus-media-out-"));
+  try {
+    await cp(fixture, source, { recursive: true });
+    await writeFile(join(source, "branding", "fondo.gif"), Buffer.from("GIF89a fondo"));
+    await writeFile(join(source, "branding", "fondo.mp4"), Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom video")]));
+    const config = JSON.parse(await readFile(join(fixture, "network.json"), "utf8"));
+    const run = async branding => {
+      await writeFile(join(source, "network.json"), JSON.stringify({ ...config, branding: { ...config.branding, ...branding } }));
+      return buildNetwork({ sourceDir: source, outDir: out, baseUrl: "https://github.com/jjfrancoms/aureus-client/releases/download/network/",
+        privateKeyPem: TEST_PRIVATE_KEY, sequence: 1765480000, generatedAt: new Date(0).toISOString(), fetchImpl: async url => fakeModrinth(url) });
+    };
+    for (const background of ["branding/fondo.gif", "branding/fondo.mp4"]) {
+      const { index } = await run({ background });
+      assert.ok(index.branding.background.url.includes("fondo"), background);
+    }
+    await assert.rejects(run({ logo: "branding/fondo.gif" }), /PNG, JPG o WebP/);
+  } finally {
+    await rm(source, { recursive: true, force: true });
+    await rm(out, { recursive: true, force: true });
+  }
 });
 
 // Regenera la muestra que usan las pruebas de Rust: node scripts/network.test.mjs --write-fixture

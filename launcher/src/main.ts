@@ -225,24 +225,58 @@ async function removeAsset(key: string) {
   database.close();
 }
 
-function displayBackground(blob: Blob | null) {
+// Fondo de Inicio: la portada propia del jugador manda; si no tiene, se usa
+// la de la red. Puede ser imagen, GIF, WebP animado o video en bucle.
+let localCover = false;
+let networkBackground: string | null = null;
+let gameRunning = false;
+
+function setStageMedia(src: string | null, video: boolean) {
   const image = el<HTMLImageElement>("#custom-background");
-  const stage = el(".launcher-stage");
+  const player = el<HTMLVideoElement>("#custom-background-video");
+  image.hidden = true;
+  image.removeAttribute("src");
+  player.pause();
+  player.hidden = true;
+  player.removeAttribute("src");
+  player.load();
+  el(".launcher-stage").classList.toggle("has-media", Boolean(src));
+  if (!src) return;
+  if (video) {
+    player.src = src;
+    player.hidden = false;
+    syncBackgroundPlayback();
+  } else {
+    image.src = src;
+    image.hidden = false;
+  }
+}
+
+// El video solo se reproduce en Inicio, con la ventana visible, sin Minecraft
+// abierto y si el jugador no pidió reducir animaciones.
+function syncBackgroundPlayback() {
+  const player = el<HTMLVideoElement>("#custom-background-video");
+  if (player.hidden) return;
+  const paused = gameRunning || document.hidden || !document.body.classList.contains("home-active")
+    || document.documentElement.classList.contains("reduce-motion");
+  if (paused) player.pause();
+  else void player.play().catch(() => undefined);
+}
+
+function displayBackground(blob: Blob | null) {
   if (backgroundObjectUrl) {
     URL.revokeObjectURL(backgroundObjectUrl);
     backgroundObjectUrl = null;
   }
   el("#remove-background").hidden = !blob;
+  localCover = Boolean(blob);
   if (!blob) {
-    image.removeAttribute("src");
-    image.hidden = true;
-    stage.classList.remove("has-media");
+    // Sin portada propia vuelve el fondo de la red, si hay.
+    setStageMedia(networkBackground, networkBackground?.startsWith("data:video/") ?? false);
     return;
   }
   backgroundObjectUrl = URL.createObjectURL(blob);
-  image.src = backgroundObjectUrl;
-  image.hidden = false;
-  stage.classList.add("has-media");
+  setStageMedia(backgroundObjectUrl, blob.type.startsWith("video/"));
 }
 
 // Skin importada en este equipo; se usa en la vista previa cuando no hay cuenta activa.
@@ -290,6 +324,7 @@ function switchView(view: ViewName) {
   localStorage.setItem("aureus.view", view);
   document.body.classList.toggle("home-active", view === "home");
   document.body.dataset.view = view;
+  syncBackgroundPlayback();
   document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
   if (view === "owner") void loadOwnerPanel();
   if (view === "performance") void detectHardware();
@@ -416,13 +451,8 @@ function applyNetworkBranding(overview: NetworkOverview) {
     mark.classList.add("has-logo");
   }
   // La portada del owner solo se usa si el jugador no puso una propia.
-  const background = el<HTMLImageElement>("#custom-background");
-  if (overview.background && background.hidden) {
-    background.src = overview.background;
-    background.hidden = false;
-    background.dataset.network = "true";
-    el(".launcher-stage").classList.add("has-media");
-  }
+  networkBackground = overview.background ?? null;
+  if (!localCover && networkBackground) setStageMedia(networkBackground, networkBackground.startsWith("data:video/"));
 }
 
 function newsList(items: NewsItem[]) {
@@ -702,6 +732,8 @@ async function playMinecraft() {
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
   try {
     const result = await invoke<string>("launch_selected_minecraft", { server, keepOpen: localStorage.getItem("aureus.keepOpen") !== "false" });
+    gameRunning = true;
+    syncBackgroundPlayback();
     showNotice(result, "success");
   } catch (error) {
     showNotice(String(error), "error");
@@ -1788,7 +1820,10 @@ window.addEventListener("DOMContentLoaded", async () => {
       el("#telemetry-summary").textContent = `${telemetry.processMemoryMb} MB · CPU ${telemetry.processCpuPercent.toFixed(1)}%${thermal} · se actualiza cada 3 s`;
     } catch { /* Optional telemetry must not affect launching. */ }
   }, 3000);
+  document.addEventListener("visibilitychange", syncBackgroundPlayback);
   void listen<string>("game-state", event => {
+    gameRunning = false;
+    syncBackgroundPlayback();
     const successful = event.payload.includes("correctamente");
     showToast(event.payload, successful ? "success" : "error");
     if (!successful) {
@@ -1869,8 +1904,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   el<HTMLInputElement>("#background-file").addEventListener("change", async event => {
     const file = (event.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    if (!file.type.startsWith("image/")) return showNotice("Selecciona una imagen o GIF válido.", "error");
-    if (file.size > 20 * 1024 * 1024) return showNotice("El archivo no puede superar 20 MB.", "error");
+    const video = file.type === "video/mp4" || file.type === "video/webm";
+    if (!file.type.startsWith("image/") && !video) return showNotice("Selecciona una imagen, GIF o video MP4/WebM.", "error");
+    const limit = video ? 50 : 20;
+    if (file.size > limit * 1024 * 1024) return showNotice(`El archivo no puede superar ${limit} MB.`, "error");
     try {
       await saveAsset("home-background", file);
       displayBackground(file);
@@ -1961,7 +1998,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   };
   bindPreference("#keep-open", "aureus.keepOpen", true);
   bindPreference("#large-text", "aureus.largeText", false, on => document.documentElement.classList.toggle("large-text", on));
-  bindPreference("#reduce-motion", "aureus.reduceMotion", false, on => document.documentElement.classList.toggle("reduce-motion", on));
+  bindPreference("#reduce-motion", "aureus.reduceMotion", false, on => {
+    document.documentElement.classList.toggle("reduce-motion", on);
+    syncBackgroundPlayback();
+  });
 
   // La etiqueta de versión toma la del launcher instalado, no un texto fijo.
   void getVersion().then(version => {

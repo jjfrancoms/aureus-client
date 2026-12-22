@@ -258,9 +258,14 @@ function render() {
   const net = network;
   net.branding ??= {};
   const brandingInfo = (key: "logo" | "background") => net.branding?.[key] ? String(net.branding[key]).split("/").pop()! : "Sin imagen";
-  const imagePicker = (key: "logo" | "background") => filePicker("image/png,image/jpeg,image/webp", false, async files => {
+  // El logo es una imagen fija; el fondo también acepta GIF, WebP animado y video corto.
+  const imagePicker = (key: "logo" | "background") => filePicker(key === "logo" ? "image/png,image/jpeg,image/webp" : "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm", false, async files => {
     const file = files[0]; if (!file) return;
-    if (file.size > 2 * 1024 * 1024) return hooks.notice("La imagen supera 2 MB.", "error");
+    const video = /\.(mp4|webm)$/i.test(file.name);
+    if (key === "logo" && !/\.(png|jpe?g|webp)$/i.test(file.name)) return hooks.notice("El logo debe ser PNG, JPG o WebP.", "error");
+    if (key === "background" && !video && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) return hooks.notice("El fondo debe ser PNG, JPG, WebP, GIF, MP4 o WebM.", "error");
+    if (video && file.size > 10 * 1024 * 1024) return hooks.notice("El video supera 10 MB.", "error");
+    if (!video && file.size > 2 * 1024 * 1024) return hooks.notice("La imagen supera 2 MB.", "error");
     const name = safeFileName(file.name);
     uploads.set(`branding/${name}`, { path: `branding/${name}`, contentBase64: await readBase64(file), size: file.size });
     net.branding![key] = `branding/${name}`;
@@ -274,7 +279,7 @@ function render() {
       field("Color", h("div", { class: "owner-inline" }, color, h("span", { text: net.branding.accent ?? "Sin color" })))),
     h("div", { class: "owner-grid" },
       field("Logo", h("div", { class: "owner-inline" }, h("span", { class: "owner-file-name", text: brandingInfo("logo") }), imagePicker("logo")), "PNG, JPG o WebP, hasta 2 MB"),
-      field("Fondo de Inicio", h("div", { class: "owner-inline" }, h("span", { class: "owner-file-name", text: brandingInfo("background") }), imagePicker("background")), "Se usa si el jugador no puso su propia portada")));
+      field("Fondo de Inicio", h("div", { class: "owner-inline" }, h("span", { class: "owner-file-name", text: brandingInfo("background") }), imagePicker("background")), "PNG, JPG, WebP o GIF hasta 2 MB; MP4 o WebM hasta 10 MB. Se usa si el jugador no puso su propia portada")));
 
   const serverList = h("div", { class: "content-list owner-list" });
   for (const [id, server] of servers) {
