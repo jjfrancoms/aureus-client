@@ -93,6 +93,13 @@ test("solo acepta rutas dentro de las carpetas gestionadas", () => {
   assert.equal(validateManagedPath("config/sodium/opciones.json"), "config/sodium/opciones.json");
 });
 
+test("los nombres publicados no tienen puntos que GitHub cambiaría", () => {
+  const hash = "0123456789abcdef";
+  assert.equal(assetName("network", "branding/16 jul 2026, 11_45_00 a.m..png", hash), "network--0123456789ab--branding__16_jul_2026__11_45_00_a.m.png");
+  assert.equal(assetName("lobby", "config/.oculto/a.json", hash), "lobby--0123456789ab--config__oculto__a.json");
+  assert.equal(assetName("lobby", "mods/sodium-0.6.jar", hash), "lobby--0123456789ab--mods__sodium-0.6.jar");
+});
+
 // Regenera la muestra que usan las pruebas de Rust: node scripts/network.test.mjs --write-fixture
 if (process.argv.includes("--write-fixture")) {
   const target = resolve(here, "..", "src-tauri", "tests-data", "network");
