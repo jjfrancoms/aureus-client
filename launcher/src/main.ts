@@ -154,7 +154,12 @@ async function checkForAureusUpdate(manual = false) {
       return;
     }
     title.textContent = `Aureus ${pendingUpdate.version} está disponible`;
-    status.textContent = pendingUpdate.body || "Incluye mejoras y correcciones nuevas.";
+    // La descripción de la release está pensada para la página de descargas;
+    // aquí basta un resumen y un enlace a las novedades de esa versión.
+    const notesUrl = `${GITHUB_REPOSITORY_URL}/releases/tag/v${encodeURIComponent(pendingUpdate.version)}`;
+    const notesLink = Object.assign(document.createElement("button"), { type: "button", className: "text-link", textContent: "Ver novedades" });
+    notesLink.addEventListener("click", () => void openUrl(notesUrl).catch(error => showNotice(`No se pudo abrir el enlace: ${String(error)}`, "error")));
+    status.replaceChildren("Trae mejoras y correcciones. · ", notesLink);
     button.textContent = "Descargar actualización";
     globalButton.hidden = false;
     globalButton.disabled = false;

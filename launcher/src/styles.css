@@ -1804,3 +1804,8 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Enlace en línea dentro de un texto (por ejemplo «Ver novedades»). */
+.text-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.text-link:hover { text-decoration-thickness: 2px; }
+.text-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
