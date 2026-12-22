@@ -1588,7 +1588,9 @@ fn launch_selected_minecraft(
     auth: State<'_, AuthState>,
     runtime: State<'_, RuntimeState>,
     server: Option<String>,
+    keep_open: Option<bool>,
 ) -> Result<String, String> {
+    let hide_launcher = keep_open == Some(false);
     let server = server
         .filter(|value| !value.trim().is_empty())
         .map(|value| servers::ServerAddress::parse(&value))
@@ -1789,6 +1791,14 @@ fn launch_selected_minecraft(
             .map(|duration| duration.as_secs())
             .unwrap_or(0),
     };
+    // «Mantener Aureus abierto» apagado: la ventana se oculta mientras se
+    // juega y vuelve a aparecer cuando Minecraft se cierra.
+    let main_window = app.get_webview_window("main");
+    if hide_launcher {
+        if let Some(window) = &main_window {
+            let _ = window.hide();
+        }
+    }
     let monitor = app.clone();
     let monitored_version = version.clone();
     std::thread::spawn(move || {
@@ -1809,6 +1819,13 @@ fn launch_selected_minecraft(
         }
         if let Ok(mut value) = monitor.state::<RuntimeState>().started_at.lock() {
             *value = None;
+        }
+        if hide_launcher {
+            if let Some(window) = &main_window {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
         }
         let _ = monitor.emit("game-state", message);
     });
