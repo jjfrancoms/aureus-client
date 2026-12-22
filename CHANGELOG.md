@@ -1,7 +1,11 @@
 # Changelog
 
-## Sin publicar
+## 0.4.4
 
+- Cuenta muestra tu skin en 3D: la cabeza en el avatar y el menú de cuentas, y el cuerpo completo (con brazos finos de Alex y capas exteriores) en la vista previa.
+- Los servidores oficiales de la red aparecen en la lista de Multijugador del juego, encima de los que agregó el jugador. Si el owner cambia la dirección o retira un servidor, la lista se actualiza sola.
+- Ajustes → Ventana y accesibilidad: mantener Aureus abierto al jugar (apagado, la ventana se oculta y vuelve al cerrar Minecraft), texto más grande y reducir animaciones.
+- Red: los archivos publicados ya no cambian de nombre al subirse a GitHub (un logo con «..» en el nombre daba 404).
 - Se quita el resource pack Better Default que el launcher instalaba y activaba solo: no tenía licencia que permitiera redistribuirlo. Las instancias nuevas abren con las texturas normales de Minecraft. Quien ya lo tenía lo conserva, porque el launcher no borra archivos.
 
 ## 0.4.3
