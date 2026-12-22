@@ -1,6 +1,7 @@
 import { createIcons, Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, LogIn, LogOut, MemoryStick, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X } from "lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { check } from "@tauri-apps/plugin-updater";
 import { exit, relaunch } from "@tauri-apps/plugin-process";
@@ -1961,6 +1962,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   bindPreference("#keep-open", "aureus.keepOpen", true);
   bindPreference("#large-text", "aureus.largeText", false, on => document.documentElement.classList.toggle("large-text", on));
   bindPreference("#reduce-motion", "aureus.reduceMotion", false, on => document.documentElement.classList.toggle("reduce-motion", on));
+
+  // La etiqueta de versión toma la del launcher instalado, no un texto fijo.
+  void getVersion().then(version => { el("#launcher-version").textContent = `v${version}`; }).catch(() => undefined);
 
   const updateCheck = el<HTMLInputElement>("#update-check");
   updateCheck.checked = localStorage.getItem("aureus.updateCheck") !== "false";
