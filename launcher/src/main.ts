@@ -1,4 +1,4 @@
-import { createIcons, Activity, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, LogIn, LogOut, MemoryStick, Package, PackageSearch, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, UserPlus, UserRound, Wrench, X } from "lucide";
+import { createIcons, Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, LogIn, LogOut, MemoryStick, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X } from "lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
@@ -700,7 +700,7 @@ async function playMinecraft() {
   el<HTMLButtonElement>("#cancel-launch").hidden = false;
   all<HTMLButtonElement>(".play-action").forEach(button => button.disabled = true);
   try {
-    const result = await invoke<string>("launch_selected_minecraft", { server });
+    const result = await invoke<string>("launch_selected_minecraft", { server, keepOpen: localStorage.getItem("aureus.keepOpen") !== "false" });
     showNotice(result, "success");
   } catch (error) {
     showNotice(String(error), "error");
@@ -1584,7 +1584,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // services may fail, but they must never leave the launcher unresponsive.
   all(".nav-item, .rail-btn[data-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view as ViewName)));
   createIcons({
-    icons: { Activity, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, LogIn, LogOut, MemoryStick, Package, PackageSearch, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, UserPlus, UserRound, Wrench, X },
+    icons: { Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, LogIn, LogOut, MemoryStick, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X },
     attrs: { width: "20", height: "20", "stroke-width": "1.75", class: "icon" }
   });
   renderBrandIcons();
@@ -1946,6 +1946,21 @@ window.addEventListener("DOMContentLoaded", async () => {
         showNotice(`No se pudo guardar la memoria: ${String(error)}`, "error"));
     }
   });
+
+  // Preferencias del launcher: se guardan en este equipo.
+  const bindPreference = (selector: string, key: string, fallback: boolean, apply?: (on: boolean) => void) => {
+    const input = el<HTMLInputElement>(selector);
+    const stored = localStorage.getItem(key);
+    input.checked = stored === null ? fallback : stored === "true";
+    apply?.(input.checked);
+    input.addEventListener("change", () => {
+      localStorage.setItem(key, String(input.checked));
+      apply?.(input.checked);
+    });
+  };
+  bindPreference("#keep-open", "aureus.keepOpen", true);
+  bindPreference("#large-text", "aureus.largeText", false, on => document.documentElement.classList.toggle("large-text", on));
+  bindPreference("#reduce-motion", "aureus.reduceMotion", false, on => document.documentElement.classList.toggle("reduce-motion", on));
 
   const updateCheck = el<HTMLInputElement>("#update-check");
   updateCheck.checked = localStorage.getItem("aureus.updateCheck") !== "false";

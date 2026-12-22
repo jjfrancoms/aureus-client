@@ -1795,3 +1795,12 @@ details.card > summary.card-head { font-size: inherit; font-weight: 400; color: 
   background-position: center !important;
   background-repeat: no-repeat !important;
 }
+
+/* Preferencias del launcher (Ajustes → Ventana y accesibilidad). */
+html.large-text body { zoom: 1.15; }
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
