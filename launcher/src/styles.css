@@ -295,8 +295,13 @@ main {
 .primary:disabled,
 .secondary:disabled {
   opacity: 0.55;
-  cursor: wait;
+  /* Desactivado no es «cargando»: el cursor de espera solo va con aria-busy. */
+  cursor: default;
   transform: none;
+}
+.primary[aria-busy="true"],
+.secondary[aria-busy="true"] {
+  cursor: progress;
 }
 .wide {
   width: 100%;
