@@ -6,7 +6,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import { exit, relaunch } from "@tauri-apps/plugin-process";
 import { siDiscord, siGithub } from "simple-icons";
 import { loadOwnerPanel, setupOwner } from "./owner";
-import { paintAvatar, renderSkinHead } from "./skin-head";
+import { paintAvatar, renderSkinBody, renderSkinHead } from "./skin-head";
 
 type Status = { clientId: string; minecraftVersion: string; minecraftDirectory: string | null; modInstalled: boolean; javaAvailable: boolean; fabricInstalled: boolean; fabricApiInstalled: boolean };
 type LoginStart = { authorizationUrl: string };
@@ -70,7 +70,6 @@ let installInProgress = false;
 let launchRequestInProgress = false;
 let gameLaunchInProgress = false;
 let backgroundObjectUrl: string | null = null;
-let skinObjectUrl: string | null = null;
 let pendingServer: SavedServer | null = null;
 let network: NetworkOverview | null = null;
 let savedServerCount = 0;
@@ -245,14 +244,11 @@ function displayBackground(blob: Blob | null) {
   stage.classList.add("has-media");
 }
 
-function displaySkin(blob: Blob | null, name = "Skin importada") {
-  const canvas = el(".skin-canvas");
+// Skin importada en este equipo; se usa en la vista previa cuando no hay cuenta activa.
+function displaySkin(blob: Blob | null, name = "Skin importada", slim?: boolean) {
   if (!blob) return;
-  if (skinObjectUrl) URL.revokeObjectURL(skinObjectUrl);
-  skinObjectUrl = URL.createObjectURL(blob);
-  canvas.style.backgroundImage = `url(${skinObjectUrl})`;
-  canvas.classList.add("has-skin");
   el("#skin-name").textContent = name;
+  void renderSkinBody(blob, slim).then(body => { if (!minecraftSession) paintSkinPreview(body); }).catch(() => undefined);
 }
 
 type NoticeAction = { label: string; run: () => unknown };
@@ -1374,34 +1370,64 @@ function setupRailMenus() {
   window.addEventListener("resize", () => close());
 }
 
-// Cabeza 3D de la skin que cada cuenta tiene puesta en Minecraft. Se guarda en
-// localStorage para mostrarla al instante (también sin internet) y se vuelve a
-// pedir una vez por arranque por si la skin cambió.
-const headKey = (uuid: string) => `aureus.head.${uuid.replace(/-/g, "")}`;
-const headRequests = new Map<string, Promise<string | null>>();
-const cachedHead = (uuid: string) => localStorage.getItem(headKey(uuid));
+// Cabeza y cuerpo 3D de la skin que cada cuenta tiene puesta en Minecraft. Se
+// guardan en localStorage para mostrarlos al instante (también sin internet) y
+// la skin se vuelve a pedir una vez por arranque por si cambió.
+type SkinView = "head" | "body";
+const skinRenderers: Record<SkinView, (png: Blob) => Promise<string>> = { head: renderSkinHead, body: png => renderSkinBody(png) };
+const skinViewKey = (view: SkinView, uuid: string) => `aureus.${view}.${uuid.replace(/-/g, "")}`;
+const skinTextureRequests = new Map<string, Promise<Blob | null>>();
+const skinViewRequests = new Map<string, Promise<string | null>>();
+const cachedSkinView = (view: SkinView, uuid: string) => localStorage.getItem(skinViewKey(view, uuid));
 
-function storeHead(uuid: string, head: string | null) {
+function storeSkinView(view: SkinView, uuid: string, image: string | null) {
   try {
-    if (head) localStorage.setItem(headKey(uuid), head);
-    else localStorage.removeItem(headKey(uuid));
-  } catch { /* sin espacio: se queda la inicial */ }
+    if (image) localStorage.setItem(skinViewKey(view, uuid), image);
+    else localStorage.removeItem(skinViewKey(view, uuid));
+  } catch { /* sin espacio: se queda la inicial o el marcador */ }
 }
 
-function accountHead(uuid: string): Promise<string | null> {
-  let request = headRequests.get(uuid);
+// Skin de la cuenta en Mojang; null si usa la skin por defecto.
+function accountSkinTexture(uuid: string): Promise<Blob | null> {
+  let request = skinTextureRequests.get(uuid);
   if (!request) {
     request = invoke<number[]>("minecraft_skin_texture", { uuid })
-      .then(bytes => renderSkinHead(new Blob([new Uint8Array(bytes)], { type: "image/png" })))
-      .then(head => { storeHead(uuid, head); return head; })
-      .catch(error => {
-        // Con la skin por defecto se muestra la inicial; si falló la red, la última cabeza guardada.
-        if (String(error).includes("por defecto")) { storeHead(uuid, null); return null; }
-        return cachedHead(uuid);
-      });
-    headRequests.set(uuid, request);
+      .then(bytes => new Blob([new Uint8Array(bytes)], { type: "image/png" }))
+      .catch(error => { if (String(error).includes("por defecto")) return null; throw error; });
+    skinTextureRequests.set(uuid, request);
   }
   return request;
+}
+
+function accountSkinView(view: SkinView, uuid: string): Promise<string | null> {
+  const key = `${view}:${uuid}`;
+  let request = skinViewRequests.get(key);
+  if (!request) {
+    request = accountSkinTexture(uuid)
+      .then(skin => (skin ? skinRenderers[view](skin) : null))
+      .then(image => { storeSkinView(view, uuid, image); return image; })
+      // Si falló la red o la imagen, se queda lo último que se guardó.
+      .catch(() => cachedSkinView(view, uuid));
+    skinViewRequests.set(key, request);
+  }
+  return request;
+}
+
+// Tras subir una skin, Mojang tarda en publicarla: se usa lo dibujado con el archivo subido.
+function setAccountSkinView(view: SkinView, uuid: string, image: string) {
+  storeSkinView(view, uuid, image);
+  skinViewRequests.set(`${view}:${uuid}`, Promise.resolve(image));
+}
+
+function paintSkinPreview(body: string | null) {
+  const canvas = el(".skin-canvas");
+  if (body) {
+    canvas.style.backgroundImage = `url("${body}")`;
+    canvas.classList.add("has-skin");
+  } else {
+    canvas.style.removeProperty("background-image");
+    canvas.classList.remove("has-skin");
+  }
 }
 
 function accountAvatarNodes() {
@@ -1411,8 +1437,12 @@ function accountAvatarNodes() {
 function showAccountHead(session: MinecraftSession) {
   const letter = session.username.slice(0, 1).toUpperCase();
   const paint = (head: string | null) => accountAvatarNodes().forEach(node => paintAvatar(node, letter, head));
-  paint(cachedHead(session.uuid));
-  void accountHead(session.uuid).then(head => { if (minecraftSession?.uuid === session.uuid) paint(head); });
+  const current = () => minecraftSession?.uuid === session.uuid;
+  paint(cachedSkinView("head", session.uuid));
+  void accountSkinView("head", session.uuid).then(head => { if (current()) paint(head); });
+  // La vista previa de la cuenta muestra el cuerpo completo de la skin que tiene puesta.
+  paintSkinPreview(cachedSkinView("body", session.uuid));
+  void accountSkinView("body", session.uuid).then(body => { if (current()) paintSkinPreview(body); });
 }
 
 function applyMinecraftSession(session: MinecraftSession) {
@@ -1438,6 +1468,9 @@ function clearMinecraftSession() {
   el(".account strong").textContent = "Sin sesión";
   el(".account small").textContent = "Cuenta Microsoft";
   accountAvatarNodes().forEach(node => paintAvatar(node, "?", null));
+  // Sin cuenta, la vista previa vuelve a la skin importada en este equipo, si hay.
+  paintSkinPreview(null);
+  void loadAsset("local-skin").then(skin => displaySkin(skin, localStorage.getItem("aureus.skinName") ?? "Skin importada")).catch(() => undefined);
   el("#menu-account-name").textContent = "Sin sesión";
   el("#menu-account-sub").textContent = "Cuenta Microsoft";
   el("#menu-logout").hidden = true;
@@ -1471,8 +1504,8 @@ async function refreshAccounts() {
       button.title = account.ready ? `Cambiar a ${account.username}` : `${account.username}: necesita iniciar sesión otra vez`;
       const initial = document.createElement("span");
       const letter = account.username.slice(0, 1).toUpperCase();
-      paintAvatar(initial, letter, cachedHead(account.uuid));
-      void accountHead(account.uuid).then(head => paintAvatar(initial, letter, head));
+      paintAvatar(initial, letter, cachedSkinView("head", account.uuid));
+      void accountSkinView("head", account.uuid).then(head => paintAvatar(initial, letter, head));
       button.append(initial, document.createTextNode(account.username));
       button.addEventListener("click", async () => { button.disabled = true; await useAccount(account); });
       return button;
@@ -1868,15 +1901,17 @@ window.addEventListener("DOMContentLoaded", async () => {
       const message = await invoke<string>("upload_minecraft_skin", { png, slim });
       await saveAsset("local-skin", file);
       localStorage.setItem("aureus.skinName", file.name);
-      displaySkin(file, file.name);
-      // Mojang tarda en publicar la skin nueva, así que la cabeza se arma con el archivo subido.
+      el("#skin-name").textContent = file.name;
+      // Mojang tarda en publicar la skin nueva, así que cabeza y cuerpo se arman con el archivo subido.
       const session = minecraftSession;
       if (session) {
-        void renderSkinHead(file).then(head => {
-          storeHead(session.uuid, head);
-          headRequests.set(session.uuid, Promise.resolve(head));
+        void Promise.all([renderSkinHead(file), renderSkinBody(file, slim)]).then(([head, body]) => {
+          setAccountSkinView("head", session.uuid, head);
+          setAccountSkinView("body", session.uuid, body);
           if (minecraftSession?.uuid === session.uuid) showAccountHead(session);
         }).catch(() => undefined);
+      } else {
+        displaySkin(file, file.name, slim);
       }
       showNotice(`${message}. Se verá al entrar al juego.`, "success");
     } catch (error) {
