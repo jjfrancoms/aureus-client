@@ -56,7 +56,13 @@ function parseArgs(argv) {
 // Nombre plano y seguro para un archivo publicado en la release "network".
 // Incluye parte del hash: dos versiones del mismo archivo nunca chocan.
 export function assetName(serverId, relativePath, hash) {
-  const safe = relativePath.replace(/[\\/]+/g, "__").replace(/[^A-Za-z0-9._-]/g, "_");
+  // GitHub renombra los adjuntos con puntos seguidos o al inicio; si el
+  // nombre cambia al subirlo, el índice apuntaría a un archivo inexistente.
+  const safe = relativePath
+    .replace(/[\\/]+/g, "__")
+    .replace(/[^A-Za-z0-9._-]/g, "_")
+    .replace(/\.{2,}/g, ".")
+    .replace(/(^|_)\./g, "$1");
   return `${serverId}--${hash.slice(0, 12)}--${safe}`.slice(0, 200);
 }
 
