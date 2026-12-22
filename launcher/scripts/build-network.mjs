@@ -26,6 +26,7 @@ const USER_AGENT = "jjfrancoms/aureus-client network builder";
 // Carpetas que el launcher acepta dentro de una instancia de servidor.
 export const MANAGED_ROOTS = ["mods", "config", "resourcepacks", "shaderpacks"];
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 10 * 1024 * 1024;
 const MAX_NEWS = 20;
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
@@ -141,13 +142,17 @@ class Publisher {
   }
 }
 
-async function publishImage(publisher, scopeId, baseDir, relativePath, label) {
+// El logo es una imagen fija; el fondo también puede ser GIF, WebP animado o video.
+async function publishImage(publisher, scopeId, baseDir, relativePath, label, kind = "logo") {
   if (relativePath === undefined || relativePath === null || relativePath === "") return null;
   const source = resolve(baseDir, String(relativePath));
   if (!source.startsWith(baseDir + sep)) fail(`${label}: la imagen debe estar dentro de su carpeta`);
   const info = await stat(source).catch(() => fail(`${label}: no existe ${relativePath}`));
-  if (info.size > MAX_IMAGE_BYTES) fail(`${label}: ${relativePath} supera 2 MB`);
-  if (!/\.(png|jpe?g|webp)$/i.test(source)) fail(`${label}: usa PNG, JPG o WebP`);
+  const video = /\.(mp4|webm)$/i.test(source);
+  if (kind === "logo" && !/\.(png|jpe?g|webp)$/i.test(source)) fail(`${label}: usa PNG, JPG o WebP`);
+  if (kind === "background" && !video && !/\.(png|jpe?g|webp|gif)$/i.test(source)) fail(`${label}: usa PNG, JPG, WebP, GIF, MP4 o WebM`);
+  if (video && info.size > MAX_VIDEO_BYTES) fail(`${label}: ${relativePath} supera 10 MB`);
+  if (!video && info.size > MAX_IMAGE_BYTES) fail(`${label}: ${relativePath} supera 2 MB`);
   return publisher.publishFile(source, hash => assetName(scopeId, `branding/${basename(source)}`, hash));
 }
 
@@ -157,7 +162,7 @@ async function publishBranding(publisher, scopeId, baseDir, branding = {}, label
   return {
     accent,
     logo: await publishImage(publisher, scopeId, baseDir, branding.logo, `${label} (logo)`),
-    background: await publishImage(publisher, scopeId, baseDir, branding.background, `${label} (fondo)`),
+    background: await publishImage(publisher, scopeId, baseDir, branding.background, `${label} (fondo)`, "background"),
   };
 }
 

@@ -1,1 +1,2 @@
-Logo y fondo de la red (PNG, JPG o WebP, hasta 2 MB).
+Logo de la red: PNG, JPG o WebP, hasta 2 MB.
+Fondo de Inicio: PNG, JPG, WebP o GIF hasta 2 MB, o video MP4/WebM hasta 10 MB.

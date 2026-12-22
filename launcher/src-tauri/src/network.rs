@@ -37,6 +37,8 @@ const MAX_INDEX_BYTES: u64 = 1024 * 1024;
 const MAX_SIGNATURE_BYTES: u64 = 512;
 const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
+/// El fondo de Inicio puede ser un video corto en bucle.
+const MAX_BACKGROUND_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_FILES: usize = 2000;
 const MAX_SERVERS: usize = 50;
@@ -325,8 +327,11 @@ fn check_branding(config: &NetworkConfig, branding: &Branding, label: &str) -> R
             return Err(format!("{label}: color no válido"));
         }
     }
-    for image in [&branding.logo, &branding.background].into_iter().flatten() {
-        check_ref(config, image, MAX_IMAGE_BYTES, label)?;
+    if let Some(logo) = &branding.logo {
+        check_ref(config, logo, MAX_IMAGE_BYTES, label)?;
+    }
+    if let Some(background) = &branding.background {
+        check_ref(config, background, MAX_BACKGROUND_BYTES, label)?;
     }
     Ok(())
 }
@@ -939,8 +944,15 @@ pub async fn load_manifest(
     parse_manifest(config, entry, &bytes)
 }
 
+/// Tipo real del archivo según sus primeros bytes, no su extensión.
 fn image_mime(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.len() > 12 && &bytes[4..8] == b"ftyp" {
+        Some("video/mp4")
+    } else if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        Some("video/webm")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         Some("image/jpeg")
@@ -951,8 +963,27 @@ fn image_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Imagen de marca verificada por hash, como data URL para la interfaz.
-async fn branding_image(client: &reqwest::Client, image: &Option<FileRef>) -> Option<String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BrandingKind {
+    /// Imagen fija: PNG, JPG o WebP.
+    Logo,
+    /// También GIF, WebP animado y video MP4/WebM.
+    Background,
+}
+
+fn allowed_mime(kind: BrandingKind, mime: &str) -> bool {
+    match kind {
+        BrandingKind::Logo => matches!(mime, "image/png" | "image/jpeg" | "image/webp"),
+        BrandingKind::Background => true,
+    }
+}
+
+/// Imagen o video de marca verificado por hash, como data URL para la interfaz.
+async fn branding_image(
+    client: &reqwest::Client,
+    image: &Option<FileRef>,
+    kind: BrandingKind,
+) -> Option<String> {
     let image = image.as_ref()?;
     let cache = network_dir().ok()?.join("images").join(&image.sha512);
     let bytes = match fs::read(&cache) {
@@ -969,7 +1000,7 @@ async fn branding_image(client: &reqwest::Client, image: &Option<FileRef>) -> Op
             bytes
         }
     };
-    let mime = image_mime(&bytes)?;
+    let mime = image_mime(&bytes).filter(|mime| allowed_mime(kind, mime))?;
     Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
 }
 
@@ -1040,8 +1071,13 @@ pub async fn network_overview() -> Result<NetworkOverview, String> {
                 .accent
                 .clone()
                 .or(index.branding.accent.clone()),
-            logo: branding_image(&client, &server.branding.logo).await,
-            background: branding_image(&client, &server.branding.background).await,
+            logo: branding_image(&client, &server.branding.logo, BrandingKind::Logo).await,
+            background: branding_image(
+                &client,
+                &server.branding.background,
+                BrandingKind::Background,
+            )
+            .await,
             news: server.news.clone(),
             file_count: server.file_count,
             synced,
@@ -1053,8 +1089,13 @@ pub async fn network_overview() -> Result<NetworkOverview, String> {
         error: None,
         name: index.name.clone(),
         accent: index.branding.accent.clone(),
-        logo: branding_image(&client, &index.branding.logo).await,
-        background: branding_image(&client, &index.branding.background).await,
+        logo: branding_image(&client, &index.branding.logo, BrandingKind::Logo).await,
+        background: branding_image(
+            &client,
+            &index.branding.background,
+            BrandingKind::Background,
+        )
+        .await,
         news: index.news.clone(),
         servers,
     })
@@ -1062,6 +1103,25 @@ pub async fn network_overview() -> Result<NetworkOverview, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn branding_media_is_detected_by_its_bytes() {
+        assert_eq!(image_mime(b"GIF89a....."), Some("image/gif"));
+        assert_eq!(
+            image_mime(b"\x00\x00\x00\x18ftypisom...."),
+            Some("video/mp4")
+        );
+        assert_eq!(
+            image_mime(&[0x1A, 0x45, 0xDF, 0xA3, 0x01]),
+            Some("video/webm")
+        );
+        assert_eq!(image_mime(b"<svg>"), None);
+        assert!(allowed_mime(BrandingKind::Background, "video/mp4"));
+        assert!(allowed_mime(BrandingKind::Background, "image/gif"));
+        assert!(!allowed_mime(BrandingKind::Logo, "image/gif"));
+        assert!(!allowed_mime(BrandingKind::Logo, "video/webm"));
+        assert!(allowed_mime(BrandingKind::Logo, "image/webp"));
+    }
     use super::*;
 
     // Muestra generada por scripts/network.test.mjs con su clave de PRUEBA.
