@@ -6,6 +6,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import { exit, relaunch } from "@tauri-apps/plugin-process";
 import { siDiscord, siGithub } from "simple-icons";
 import { loadOwnerPanel, setupOwner } from "./owner";
+import { paintAvatar, renderSkinHead } from "./skin-head";
 
 type Status = { clientId: string; minecraftVersion: string; minecraftDirectory: string | null; modInstalled: boolean; javaAvailable: boolean; fabricInstalled: boolean; fabricApiInstalled: boolean };
 type LoginStart = { authorizationUrl: string };
@@ -1373,14 +1374,54 @@ function setupRailMenus() {
   window.addEventListener("resize", () => close());
 }
 
+// Cabeza 3D de la skin que cada cuenta tiene puesta en Minecraft. Se guarda en
+// localStorage para mostrarla al instante (también sin internet) y se vuelve a
+// pedir una vez por arranque por si la skin cambió.
+const headKey = (uuid: string) => `aureus.head.${uuid.replace(/-/g, "")}`;
+const headRequests = new Map<string, Promise<string | null>>();
+const cachedHead = (uuid: string) => localStorage.getItem(headKey(uuid));
+
+function storeHead(uuid: string, head: string | null) {
+  try {
+    if (head) localStorage.setItem(headKey(uuid), head);
+    else localStorage.removeItem(headKey(uuid));
+  } catch { /* sin espacio: se queda la inicial */ }
+}
+
+function accountHead(uuid: string): Promise<string | null> {
+  let request = headRequests.get(uuid);
+  if (!request) {
+    request = invoke<number[]>("minecraft_skin_texture", { uuid })
+      .then(bytes => renderSkinHead(new Blob([new Uint8Array(bytes)], { type: "image/png" })))
+      .then(head => { storeHead(uuid, head); return head; })
+      .catch(error => {
+        // Con la skin por defecto se muestra la inicial; si falló la red, la última cabeza guardada.
+        if (String(error).includes("por defecto")) { storeHead(uuid, null); return null; }
+        return cachedHead(uuid);
+      });
+    headRequests.set(uuid, request);
+  }
+  return request;
+}
+
+function accountAvatarNodes() {
+  return [el(".avatar"), el("#menu-account-avatar"), el(".large-avatar")];
+}
+
+function showAccountHead(session: MinecraftSession) {
+  const letter = session.username.slice(0, 1).toUpperCase();
+  const paint = (head: string | null) => accountAvatarNodes().forEach(node => paintAvatar(node, letter, head));
+  paint(cachedHead(session.uuid));
+  void accountHead(session.uuid).then(head => { if (minecraftSession?.uuid === session.uuid) paint(head); });
+}
+
 function applyMinecraftSession(session: MinecraftSession) {
   minecraftSession = session;
   // Con sesión activa este botón vuelve a iniciar sesión, por ejemplo si caducó.
   all<HTMLButtonElement>(".login-action").forEach(button => setButtonLabel(button, "Volver a iniciar sesión"));
   el(".account strong").textContent = session.username;
   el(".account small").textContent = "Minecraft Java";
-  el(".avatar").textContent = session.username.slice(0, 1).toUpperCase();
-  el("#menu-account-avatar").textContent = session.username.slice(0, 1).toUpperCase();
+  showAccountHead(session);
   el("#menu-account-name").textContent = session.username;
   el("#menu-account-sub").textContent = "Minecraft Java";
   el("#menu-logout").hidden = false;
@@ -1396,8 +1437,7 @@ function clearMinecraftSession() {
   all<HTMLButtonElement>(".login-action").forEach(button => setButtonLabel(button, "Iniciar con Microsoft"));
   el(".account strong").textContent = "Sin sesión";
   el(".account small").textContent = "Cuenta Microsoft";
-  el(".avatar").textContent = "?";
-  el("#menu-account-avatar").textContent = "?";
+  accountAvatarNodes().forEach(node => paintAvatar(node, "?", null));
   el("#menu-account-name").textContent = "Sin sesión";
   el("#menu-account-sub").textContent = "Cuenta Microsoft";
   el("#menu-logout").hidden = true;
@@ -1429,7 +1469,10 @@ async function refreshAccounts() {
     quick.replaceChildren(...others.slice(0, 4).map(account => {
       const button = document.createElement("button");
       button.title = account.ready ? `Cambiar a ${account.username}` : `${account.username}: necesita iniciar sesión otra vez`;
-      const initial = document.createElement("span"); initial.textContent = account.username.slice(0, 1).toUpperCase();
+      const initial = document.createElement("span");
+      const letter = account.username.slice(0, 1).toUpperCase();
+      paintAvatar(initial, letter, cachedHead(account.uuid));
+      void accountHead(account.uuid).then(head => paintAvatar(initial, letter, head));
       button.append(initial, document.createTextNode(account.username));
       button.addEventListener("click", async () => { button.disabled = true; await useAccount(account); });
       return button;
@@ -1826,6 +1869,15 @@ window.addEventListener("DOMContentLoaded", async () => {
       await saveAsset("local-skin", file);
       localStorage.setItem("aureus.skinName", file.name);
       displaySkin(file, file.name);
+      // Mojang tarda en publicar la skin nueva, así que la cabeza se arma con el archivo subido.
+      const session = minecraftSession;
+      if (session) {
+        void renderSkinHead(file).then(head => {
+          storeHead(session.uuid, head);
+          headRequests.set(session.uuid, Promise.resolve(head));
+          if (minecraftSession?.uuid === session.uuid) showAccountHead(session);
+        }).catch(() => undefined);
+      }
       showNotice(`${message}. Se verá al entrar al juego.`, "success");
     } catch (error) {
       showNotice(`No se pudo subir la skin: ${String(error)}`, "error");
