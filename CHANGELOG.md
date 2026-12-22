@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.5
+
+- La skin de Cuenta se gira arrastrando con el puntero (o con ← →); doble clic la vuelve al frente.
+- La casilla «Brazos delgados» funciona: se marca según tu skin, cambia la vista al momento y, con una cuenta activa, guarda el modelo en Mojang.
+- Fondo de Inicio animado: la red acepta GIF y WebP animado (hasta 2 MB) y video MP4 o WebM (hasta 10 MB). El video va sin sonido y se pausa fuera de Inicio, mientras juegas o con «Reducir animaciones». La portada propia también acepta video. El logo sigue siendo una imagen fija.
+- Al quitar la portada propia vuelve el fondo de la red sin reiniciar.
+- Biblioteca, Servidores, Rendimiento, Ajustes y Owner se reparten en dos columnas en ventanas anchas.
+- La tarjeta de actualización muestra un resumen corto con «Ver novedades» en lugar del texto completo de la release.
+- La etiqueta de versión de la cabecera y de Ajustes usa la versión instalada (decía 0.4.3 fijo).
+- Los botones desactivados ya no muestran el cursor de carga.
+
 ## 0.4.4
 
 - Cuenta muestra tu skin en 3D: la cabeza en el avatar y el menú de cuentas, y el cuerpo completo (con brazos finos de Alex y capas exteriores) en la vista previa.
