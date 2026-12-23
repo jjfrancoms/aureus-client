@@ -289,7 +289,7 @@ pub struct OfficialServer {
 
 fn normalized(address: &str) -> String {
     crate::servers::ServerAddress::parse(address)
-        .map(|parsed| parsed.display())
+        .map(|parsed| parsed.display().to_ascii_lowercase())
         .unwrap_or_else(|_| address.trim().to_ascii_lowercase())
 }
 
