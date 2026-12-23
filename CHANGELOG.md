@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.9
+
+- Cuenta más simple: una sola línea de estado en lugar del panel «Estado de acceso». El botón para volver a iniciar sesión solo aparece, como «Reconectar», si la sesión caduca.
+- «Tus cuentas»: la cuenta en uso lleva la etiqueta EN USO y las demás el botón «Usar». «Cerrar sesión» está en el menú del avatar.
+- Windows: las actualizaciones automáticas usan el instalador normal (setup.exe) y ya no abren Windows Installer (.msi).
+
 ## 0.4.8
 
 - Servidores: cada servidor muestra su estado en una etiqueta («En línea · jugadores · ms», «Apagado», «Sin respuesta») y otra con lo que falta para jugar. El botón «Comprobar estado» vuelve a mirarlos todos.
