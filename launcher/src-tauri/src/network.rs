@@ -139,6 +139,9 @@ pub struct ServerEntry {
     pub news: Vec<NewsItem>,
     #[serde(default)]
     pub file_count: usize,
+    /// Página del mapa en vivo (squaremap, BlueMap, Dynmap…), si el owner la puso.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_url: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -277,6 +280,42 @@ pub fn ensure_user_managed(instance_id: &str) -> Result<(), String> {
     }
 }
 
+/// Solo páginas http(s) con host, sin usuario ni contraseña en la dirección.
+pub fn valid_map_url(value: &str) -> Option<tauri::Url> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 300 {
+        return None;
+    }
+    let url = tauri::Url::parse(value).ok()?;
+    let web = matches!(url.scheme(), "http" | "https");
+    (web && url.host_str().is_some() && url.username().is_empty() && url.password().is_none())
+        .then_some(url)
+}
+
+/// Abre el mapa en vivo de un servidor en una ventana de Aureus. La página es
+/// externa: esa ventana no tiene ningún permiso del launcher.
+#[tauri::command]
+pub async fn open_server_map(app: tauri::AppHandle, url: String, title: String) -> Result<(), String> {
+    use tauri::Manager;
+    let url = valid_map_url(&url).ok_or("La dirección del mapa no es válida")?;
+    let title: String = format!("Mapa · {}", title.trim()).chars().take(64).collect();
+    if let Some(window) = app.get_webview_window("server-map") {
+        window.navigate(url).map_err(|e| e.to_string())?;
+        let _ = window.set_title(&title);
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(&app, "server-map", tauri::WebviewUrl::External(url))
+        .title(title)
+        .inner_size(1100.0, 740.0)
+        .min_inner_size(520.0, 360.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn valid_server_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 40
@@ -411,6 +450,11 @@ pub fn validate_index(config: &NetworkConfig, index: &NetworkIndex) -> Result<()
         check_ref(config, &server.manifest, MAX_MANIFEST_BYTES, &server.id)?;
         check_branding(config, &server.branding, &server.id)?;
         check_news(&server.news, &server.id)?;
+        if let Some(map) = &server.map_url {
+            if valid_map_url(map).is_none() {
+                return Err(format!("{}: la dirección del mapa no es válida", server.id));
+            }
+        }
     }
     Ok(())
 }
@@ -1019,6 +1063,7 @@ pub struct ServerCard {
     news: Vec<NewsItem>,
     file_count: usize,
     synced: bool,
+    map_url: Option<String>,
 }
 
 #[derive(Serialize, Default)]
@@ -1081,6 +1126,7 @@ pub async fn network_overview() -> Result<NetworkOverview, String> {
             news: server.news.clone(),
             file_count: server.file_count,
             synced,
+            map_url: server.map_url.clone().filter(|url| valid_map_url(url).is_some()),
         });
     }
     Ok(NetworkOverview {
@@ -1103,6 +1149,16 @@ pub async fn network_overview() -> Result<NetworkOverview, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::valid_map_url;
+
+    #[test]
+    fn map_urls_must_be_plain_web_pages() {
+        assert!(valid_map_url("http://Vanilland2.aternos.me:8080").is_some());
+        assert!(valid_map_url("https://mapa.miservidor.net/").is_some());
+        for bad in ["", "javascript:alert(1)", "file:///C:/x", "ftp://a.b", "http://user:pass@a.b", "https://"] {
+            assert!(valid_map_url(bad).is_none(), "{bad} debía rechazarse");
+        }
+    }
 
     #[test]
     fn branding_media_is_detected_by_its_bytes() {

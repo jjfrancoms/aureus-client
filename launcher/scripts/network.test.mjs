@@ -124,6 +124,28 @@ test("el fondo acepta GIF y video; el logo solo imágenes fijas", async () => {
   }
 });
 
+test("el mapa en vivo es opcional y solo acepta páginas http(s)", async () => {
+  const source = await mkdtemp(join(tmpdir(), "aureus-map-src-"));
+  const out = await mkdtemp(join(tmpdir(), "aureus-map-out-"));
+  try {
+    await cp(fixture, source, { recursive: true });
+    const file = join(source, "servers", "lobby", "server.json");
+    const server = JSON.parse(await readFile(file, "utf8"));
+    const run = async mapUrl => {
+      await writeFile(file, JSON.stringify({ ...server, mapUrl }));
+      return buildNetwork({ sourceDir: source, outDir: out, baseUrl: "https://github.com/jjfrancoms/aureus-client/releases/download/network/",
+        privateKeyPem: TEST_PRIVATE_KEY, sequence: 1765480000, generatedAt: new Date(0).toISOString(), fetchImpl: async url => fakeModrinth(url) });
+    };
+    assert.equal((await run("http://lobby.example.net:8080")).index.servers[0].mapUrl, "http://lobby.example.net:8080");
+    assert.ok(!("mapUrl" in (await run("")).index.servers[0]), "sin mapa no se añade el campo");
+    await assert.rejects(run("javascript:alert(1)"), /mapUrl/);
+    await assert.rejects(run("http://user:pass@example.net"), /mapUrl/);
+  } finally {
+    await rm(source, { recursive: true, force: true });
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
 // Regenera la muestra que usan las pruebas de Rust: node scripts/network.test.mjs --write-fixture
 if (process.argv.includes("--write-fixture")) {
   const target = resolve(here, "..", "src-tauri", "tests-data", "network");

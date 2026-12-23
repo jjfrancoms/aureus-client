@@ -1,4 +1,4 @@
-import { createIcons, Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, Lock, LogIn, LogOut, MemoryStick, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X } from "lucide";
+import { createIcons, Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, Lock, LogIn, LogOut, MemoryStick, Newspaper, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X } from "lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getVersion } from "@tauri-apps/api/app";
@@ -39,7 +39,7 @@ type JavaPreset = { id: string; label: string; memoryMb: number; jvmArgs: string
 type LogFile = { id: string; label: string; kind: string; modified: number; size: number };
 type LogContent = { id: string; label: string; text: string; truncated: boolean; size: number };
 type NewsItem = { title: string; body: string; date: string };
-type NetworkServer = { id: string; instanceId: string; name: string; description: string; address: string; minecraft: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; fileCount: number; synced: boolean };
+type NetworkServer = { id: string; instanceId: string; name: string; description: string; address: string; minecraft: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; fileCount: number; synced: boolean; mapUrl?: string | null };
 type NetworkOverview = { configured: boolean; fromCache: boolean; error: string | null; name: string; accent: string | null; logo: string | null; background: string | null; news: NewsItem[]; servers: NetworkServer[] };
 type NetworkSyncResult = { instanceId: string; name: string; address: string; minecraft: string; downloaded: number; unchanged: number; removed: number; disabled: string[]; memoryMb: number; memoryWarning: string | null };
 type ViewName = "home" | "instances" | "servers" | "performance" | "account" | "settings" | "owner";
@@ -249,7 +249,11 @@ function setStageMedia(src: string | null, video: boolean) {
   player.hidden = true;
   player.removeAttribute("src");
   player.load();
-  el(".launcher-stage").classList.toggle("has-media", Boolean(src));
+  const stage = el(".launcher-stage");
+  stage.classList.toggle("has-media", Boolean(src));
+  // La imagen se ve entera; el hueco que sobra lo rellena una copia difuminada.
+  if (src && !video) stage.style.setProperty("--stage-backdrop", `url("${src.replace(/"/g, "%22")}")`);
+  else stage.style.removeProperty("--stage-backdrop");
   if (!src) return;
   if (video) {
     player.src = src;
@@ -545,13 +549,23 @@ function applyNetworkBranding(overview: NetworkOverview) {
   if (!localCover && networkBackground) setStageMedia(networkBackground, networkBackground.startsWith("data:video/"));
 }
 
+// «2026-12-23» → «23 dic»; el año solo si no es el actual. Otro texto queda igual.
+function newsDate(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return value;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+  if (date.getFullYear() !== new Date().getFullYear()) options.year = "numeric";
+  return date.toLocaleDateString("es", options).replace(".", "");
+}
+
 function newsList(items: NewsItem[]) {
   const list = document.createElement("div");
   list.className = "network-news";
   for (const item of items.slice(0, 5)) {
     const entry = document.createElement("article");
     const heading = Object.assign(document.createElement("strong"), { textContent: item.title });
-    const date = Object.assign(document.createElement("small"), { textContent: item.date });
+    const date = Object.assign(document.createElement("small"), { textContent: newsDate(item.date) });
     const body = Object.assign(document.createElement("p"), { textContent: item.body });
     entry.append(heading, date, body);
     list.append(entry);
@@ -559,9 +573,21 @@ function newsList(items: NewsItem[]) {
   return list;
 }
 
+// Estado de instalación de cada servidor de la red (preparación en segundo
+// plano incluida), para mostrarlo dentro de su tarjeta.
+const installNotes = new Map<string, string>();
+let prefetchServerId: string | null = null;
+
+function setInstallNote(id: string, text: string) {
+  installNotes.set(id, text);
+  const pill = document.querySelector<HTMLElement>(`.network-server[data-server-id="${CSS.escape(id)}"] .server-install`);
+  if (pill) pill.textContent = text;
+}
+
 function networkCard(server: NetworkServer) {
   const card = document.createElement("article");
   card.className = "network-server";
+  card.dataset.serverId = server.id;
   if (server.accent && SAFE_COLOR.test(server.accent)) card.style.setProperty("--server-accent", server.accent);
   const icon = document.createElement("div");
   icon.className = "network-server-icon";
@@ -571,25 +597,40 @@ function networkCard(server: NetworkServer) {
   copy.className = "network-server-copy";
   copy.append(
     Object.assign(document.createElement("strong"), { textContent: server.name }),
-    Object.assign(document.createElement("small"), { textContent: `${server.address} · Minecraft ${server.minecraft} · ${server.fileCount} archivos` }),
+    Object.assign(document.createElement("small"), { textContent: `${server.address} · Minecraft ${server.minecraft}` }),
   );
   if (server.description) copy.append(Object.assign(document.createElement("p"), { textContent: server.description }));
-  const state = Object.assign(document.createElement("small"), {
-    className: "network-server-state",
-    textContent: server.synced ? "Instalado · se comprueba al jugar" : "Se descargará al jugar por primera vez",
+  // Dos etiquetas: si el servidor contesta y si ya está descargado en este equipo.
+  const online = Object.assign(document.createElement("span"), { className: "server-pill server-online", textContent: "Comprobando…" });
+  online.dataset.state = "checking";
+  const install = Object.assign(document.createElement("span"), {
+    className: "server-pill server-install",
+    textContent: installNotes.get(server.id) ?? (server.synced ? "Instalado" : "Se descarga al jugar"),
   });
-  copy.append(state);
+  const pills = Object.assign(document.createElement("div"), { className: "server-pills" });
+  pills.append(online, install);
+  copy.append(pills);
   const play = Object.assign(document.createElement("button"), { className: "primary", textContent: "Jugar" });
   play.addEventListener("click", () => void playNetworkServer(server));
-  card.append(icon, copy, play);
-  const installedCopy = state.textContent;
-  state.textContent = `${installedCopy} · comprobando…`;
+  const actions = Object.assign(document.createElement("div"), { className: "network-server-actions" });
+  // Mapa en vivo (squaremap, BlueMap…) para ver el mundo y a los jugadores antes de entrar.
+  if (server.mapUrl) {
+    const map = Object.assign(document.createElement("button"), { className: "secondary", type: "button", textContent: "Mapa", title: "Ver el mapa en vivo del servidor" });
+    map.addEventListener("click", () => {
+      void invoke("open_server_map", { url: server.mapUrl, title: server.name }).catch(error => showNotice(`No se pudo abrir el mapa: ${String(error)}`, "error"));
+    });
+    actions.append(map);
+  }
+  actions.append(play);
+  card.append(icon, copy, actions);
   void invoke<ServerStatus>("ping_server", { address: server.address }).then(status => {
     const sleeping = status.online && /offline/i.test(status.version.replace(/§./g, ""));
-    state.textContent = sleeping ? "Servidor apagado · enciéndelo para jugar" : status.online
-      ? `En línea · ${status.playersOnline}/${status.playersMax} jugadores${status.latencyMs !== null ? ` · ${status.latencyMs} ms` : ""}`
-      : `${installedCopy} · sin respuesta al ping`;
-  }).catch(() => { state.textContent = `${installedCopy} · sin respuesta al ping`; });
+    online.dataset.state = sleeping ? "sleeping" : status.online ? "online" : "offline";
+    online.textContent = sleeping ? "Apagado" : status.online
+      ? `En línea · ${status.playersOnline}/${status.playersMax}${status.latencyMs !== null ? ` · ${status.latencyMs} ms` : ""}`
+      : "Sin respuesta";
+    online.title = sleeping ? "El servidor está apagado: enciéndelo desde su panel (por ejemplo, Aternos) para poder entrar." : status.error ?? "";
+  }).catch(error => { online.dataset.state = "offline"; online.textContent = "Sin respuesta"; online.title = String(error); });
   if (server.news.length) card.append(newsList(server.news));
   return card;
 }
@@ -608,17 +649,18 @@ function applyNetworkMode() {
 function prefetchNetworkServer() {
   const server = networkModeActive() ? preferredNetworkServer() : null;
   if (!server || network?.fromCache || localStorage.getItem("aureus.networkPrefetch") === "false") return;
-  const status = document.querySelector<HTMLElement>("#network-prefetch-status");
-  if (status) status.textContent = `Preparando ${server.name} en segundo plano…`;
+  prefetchServerId = server.id;
+  setInstallNote(server.id, "Preparando…");
   networkPrefetch = invoke<NetworkSyncResult>("sync_network_server", { id: server.id, quiet: true })
     .then(result => {
-      if (status) status.textContent = `${result.name} está listo para jugar.`;
+      setInstallNote(server.id, "Listo para jugar");
       if (result.memoryWarning) showNotice(result.memoryWarning, "error");
     })
     .catch(error => {
-      if (status) status.textContent = `Se preparará al pulsar Jugar (${String(error)}).`;
+      console.warn("Preparación en segundo plano", error);
+      setInstallNote(server.id, server.synced ? "Instalado" : "Se descarga al jugar");
     })
-    .finally(() => { networkPrefetch = null; });
+    .finally(() => { networkPrefetch = null; prefetchServerId = null; });
 }
 
 function renderNetwork(overview: NetworkOverview) {
@@ -637,7 +679,9 @@ function renderNetwork(overview: NetworkOverview) {
       Object.assign(document.createElement("span"), { className: "panel-kicker", textContent: overview.fromCache ? "SIN CONEXIÓN · ÚLTIMA LISTA VERIFICADA" : "SERVIDORES OFICIALES" }),
       Object.assign(document.createElement("h3"), { textContent: overview.name || "Red de servidores" }),
     );
-    heading.append(title);
+    const recheck = Object.assign(document.createElement("button"), { className: "secondary", type: "button", textContent: "Comprobar estado", title: "Vuelve a comprobar si cada servidor está en línea" });
+    recheck.addEventListener("click", () => { if (network) renderNetwork(network); });
+    heading.append(title, recheck);
     const content: HTMLElement[] = [heading];
     if (overview.error) {
       content.push(Object.assign(document.createElement("p"), { className: "muted-copy", textContent: "No se pudo cargar la lista oficial de servidores. Revisa tu conexión; Aureus la vuelve a buscar cada vez que se abre." }));
@@ -646,13 +690,14 @@ function renderNetwork(overview: NetworkOverview) {
       list.className = "network-server-list";
       list.append(...overview.servers.map(networkCard));
       content.push(list);
-      if (id === "#network-servers") {
-        content.push(Object.assign(document.createElement("small"), { id: "network-prefetch-status", className: "network-prefetch-status" }));
-        if (overview.news.length) content.push(newsList(overview.news));
-      }
     }
     panel.replaceChildren(...content);
   }
+  // Noticias de la red en su propia tarjeta, en la columna derecha.
+  const newsPanel = el("#network-news-panel");
+  const news = overview.configured && !overview.error ? overview.news : [];
+  newsPanel.hidden = !news.length;
+  el("#network-news").replaceChildren(...(news.length ? [newsList(news)] : []));
 }
 
 async function refreshNetwork() {
@@ -1207,9 +1252,9 @@ async function refreshServers(ping = true) {
 // "Actualizar todos" solo aparece si hay algo que comprobar: servidores propios
 // visibles o servidores de la red oficial.
 function updatePingAllButton() {
+  // La red tiene su propio «Comprobar estado» en el encabezado de la lista.
   const personal = savedServerCount > 0 && !document.body.classList.contains("network-mode");
-  const official = Boolean(network?.configured && !network.error && network.servers.length);
-  el<HTMLButtonElement>("#ping-all-servers").hidden = !(personal || official);
+  el<HTMLButtonElement>("#ping-all-servers").hidden = !personal;
 }
 
 function showServerForm(visible: boolean) {
@@ -1791,7 +1836,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // services may fail, but they must never leave the launcher unresponsive.
   all(".nav-item, .rail-btn[data-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view as ViewName)));
   createIcons({
-    icons: { Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, Lock, LogIn, LogOut, MemoryStick, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X },
+    icons: { Activity, AppWindow, ArrowLeft, CloudDownload, Coffee, Copy, Cpu, Crown, Download, FileSearch, FlaskConical, FolderOpen, Gamepad2, Gauge, GitCompare, ImagePlus, Info, Library, ListChecks, Lock, LogIn, LogOut, MemoryStick, Newspaper, Package, PackageSearch, PanelTop, Power, Puzzle, RefreshCw, ScrollText, Server, Settings, Settings2, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Type, UserPlus, UserRound, Wrench, X },
     attrs: { width: "20", height: "20", "stroke-width": "1.75", class: "icon" }
   });
   renderBrandIcons();
@@ -1861,16 +1906,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   el("#show-server-form").addEventListener("click", () => showServerForm(true));
   el("#cancel-server-form").addEventListener("click", () => showServerForm(false));
-  el("#ping-all-servers").addEventListener("click", () => {
-    void refreshServers();
-    // En modo red la lista personal está oculta: se vuelven a comprobar las tarjetas de la red.
-    if (network?.configured && !network.error) {
-      const previous = document.querySelector<HTMLElement>("#network-prefetch-status")?.textContent ?? "";
-      renderNetwork(network);
-      const status = document.querySelector<HTMLElement>("#network-prefetch-status");
-      if (status) status.textContent = previous;
-    }
-  });
+  el("#ping-all-servers").addEventListener("click", () => void refreshServers());
   void refreshServers();
   void setupDiscordSettings();
   el<HTMLFormElement>("#benchmark-form").addEventListener("submit", async event => {
@@ -1966,8 +2002,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   el("#logout-account").addEventListener("click", async () => { try { showNotice(await invoke<string>("logout_minecraft_account"), "success"); clearMinecraftSession(); await refreshAccounts(); } catch (error) { showNotice(String(error), "error"); } });
   void refreshAccounts();
   void listen<LaunchProgress>("network-prefetch", event => {
-    const status = document.querySelector<HTMLElement>("#network-prefetch-status");
-    if (status && networkPrefetch) status.textContent = `En segundo plano · ${event.payload.percent}% · ${event.payload.detail}`;
+    if (networkPrefetch && prefetchServerId) setInstallNote(prefetchServerId, `Preparando · ${event.payload.percent}%`);
   }).catch(error => console.warn("No se pudo escuchar la preparación en segundo plano", error));
   void listen<LaunchProgress>("launch-progress", event => {
     // Un aviso tardío de un inicio ya cancelado no debe volver a tapar PLAY.

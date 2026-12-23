@@ -18,7 +18,7 @@ type ServerConfig = {
   loader: { type: string; version: string };
   memory?: { recommendedMb: number; minimumMb: number };
   includeAureusMod?: boolean; exclusiveMods?: boolean;
-  modrinth?: ModEntry[]; branding?: Branding; news?: News[];
+  modrinth?: ModEntry[]; branding?: Branding; news?: News[]; mapUrl?: string;
   [key: string]: unknown;
 };
 type ModVersion = { id: string; versionNumber: string; versionType: string; datePublished: string };
@@ -456,6 +456,13 @@ function closeEditor() {
   render();
 }
 
+function validMapUrl(value: string) {
+  try {
+    const url = new URL(value.trim());
+    return value.length <= 300 && (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname) && !url.username && !url.password;
+  } catch { return false; }
+}
+
 function validateServer(id: string, config: ServerConfig): string | null {
   if (!SERVER_ID.test(id)) return "El identificador usa minúsculas, números y guiones, sin espacios.";
   if (!config.name.trim()) return "Pon un nombre al servidor.";
@@ -464,6 +471,7 @@ function validateServer(id: string, config: ServerConfig): string | null {
   if (!/^\d+\.\d+\.\d+/.test(config.loader.version.trim())) return "La versión de Fabric Loader no es válida.";
   const memory = config.memory;
   if (memory && (memory.minimumMb > memory.recommendedMb)) return "La RAM mínima no puede ser mayor que la recomendada.";
+  if (config.mapUrl && !validMapUrl(config.mapUrl)) return "La dirección del mapa debe empezar por http:// o https://, por ejemplo http://play.miservidor.net:8080.";
   return null;
 }
 
@@ -630,7 +638,9 @@ function renderEditor() {
     h("div", { class: "owner-grid" },
       h("div", { class: "library-select" }, h("label", { text: "Versión de Minecraft" }), mcSelect, mcHint),
       h("div", { class: "library-select" }, h("label", { text: "Fabric Loader" }), loaderSelect, loaderHint)),
-    field("Descripción", input(config.description ?? "", value => { config.description = value; drawCard(); }, { maxLength: 240 })));
+    field("Descripción", input(config.description ?? "", value => { config.description = value; drawCard(); }, { maxLength: 240 })),
+    field("Mapa en vivo (opcional)", input(config.mapUrl ?? "", value => { const url = value.trim(); if (url) config.mapUrl = url; else delete config.mapUrl; drawCard(); }, { maxLength: 300, placeholder: "http://play.miservidor.net:8080" }),
+      "Página de squaremap, BlueMap o Dynmap. Tus jugadores la abren con el botón «Mapa» de la tarjeta del servidor"));
 
   const gb = (mb: number) => String(Math.round(mb / 1024));
   const memory = h("article", { class: "panel owner-section" }, titleBlock("MEMORIA", "RAM para tu modpack"),
@@ -749,7 +759,9 @@ function renderEditor() {
         h("small", { text: `${config.address || "play.miservidor.net"} · Minecraft ${config.minecraft || "?"}` }),
         config.description ? h("p", { text: config.description }) : null,
         h("small", { class: "network-server-state", text: "En línea · 12/100 jugadores" })),
-      h("button", { class: "primary", type: "button", text: "Jugar", tabIndex: -1 }));
+      h("div", { class: "network-server-actions" },
+        config.mapUrl ? h("button", { class: "secondary", type: "button", text: "Mapa", tabIndex: -1 }) : null,
+        h("button", { class: "primary", type: "button", text: "Jugar", tabIndex: -1 })));
   };
   const color = h("input", { type: "color", value: config.branding.accent ?? network?.branding?.accent ?? "#3fb68b", class: "owner-color" }) as HTMLInputElement;
   const colorText = h("span", { text: config.branding.accent ?? "El de tu red" });

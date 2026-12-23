@@ -56,7 +56,7 @@
       </div>
       <header class="page-header">
         <div><p class="eyebrow">AUREUS CLIENT</p><h1 id="page-title">Inicio</h1><p id="page-description">Prepara Minecraft para jugar con Aureus.</p></div>
-        <div class="header-actions"><span class="version"><span id="launcher-version">v0.4.7</span> · <span class="selected-version-label">1.21.11</span></span></div>
+        <div class="header-actions"><span class="version"><span id="launcher-version">v0.4.8</span> · <span class="selected-version-label">1.21.11</span></span></div>
       </header>
 
       <div id="notice" class="notice" role="status" aria-live="polite"><span id="notice-text">Comprobando tu instalación…</span><button id="notice-action" class="secondary notice-action" type="button" hidden></button></div>
@@ -113,13 +113,14 @@
           <article id="network-servers" class="panel network-panel" aria-live="polite" hidden></article>
           </div>
           <div class="view-column">
-          <article class="panel card network-only">
-            <label class="card-head card-head-toggle"><i data-lucide="cloud-download" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">SERVIDORES</span><h3>Preparar en segundo plano</h3><p>Al abrir Aureus descarga los cambios de tu servidor para que Jugar sea inmediato.</p></div><div class="card-action"><input id="network-prefetch" type="checkbox" role="switch" checked /></div></label>
+          <article id="network-news-panel" class="panel card network-news-panel" hidden>
+            <div class="card-head"><i data-lucide="newspaper" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">NOTICIAS</span><h3>Novedades de la red</h3></div></div>
+            <div id="network-news" class="card-body"></div>
           </article>
           <article id="server-form-panel" class="panel server-form advanced-only" hidden>
             <form id="server-form" class="server-form-row">
               <div class="library-select"><label for="server-name">Nombre</label><input id="server-name" maxlength="48" placeholder="Mi servidor" /></div>
-              <div class="library-select"><label for="server-address" title="El ping usa el puerto indicado o 25565. Los servidores que solo publican un registro SRV pueden no responder al ping, pero sí aceptan la entrada directa.">Dirección</label><input id="server-address" maxlength="260" placeholder="play.ejemplo.net o 1.2.3.4:25565" title="El ping usa el puerto indicado o 25565. Los servidores que solo publican un registro SRV pueden no responder al ping, pero sí aceptan la entrada directa." required /></div>
+              <div class="library-select"><label for="server-address" title="Sin puerto se usa 25565, o el que publique el servidor en su registro SRV (como Aternos). Respeta las mayúsculas del nombre.">Dirección</label><input id="server-address" maxlength="260" placeholder="play.ejemplo.net o 1.2.3.4:25565" title="Sin puerto se usa 25565, o el que publique el servidor en su registro SRV (como Aternos). Respeta las mayúsculas del nombre." required /></div>
               <div class="actions"><button id="cancel-server-form" class="secondary" type="button">Cancelar</button><button class="primary" type="submit">Añadir</button></div>
             </form>
             <small id="server-feedback" class="muted-copy"></small>
@@ -178,6 +179,9 @@
           </div>
           <div class="view-column">
           <article class="panel card network-only">
+            <label class="card-head card-head-toggle"><i data-lucide="cloud-download" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">SERVIDORES</span><h3>Preparar en segundo plano</h3><p>Al abrir Aureus descarga los cambios de tu servidor para que Jugar sea inmediato.</p></div><div class="card-action"><input id="network-prefetch" type="checkbox" role="switch" checked /></div></label>
+          </article>
+          <article class="panel card network-only">
             <label class="card-head card-head-toggle"><i data-lucide="wrench" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">HERRAMIENTAS</span><h3>Herramientas avanzadas</h3><p>Muestra versiones, Modrinth, importar/exportar y servidores propios.</p></div><div class="card-action"><input id="advanced-tools" type="checkbox" role="switch" /></div></label>
           </article>
           <article id="owner-connect-card" class="panel card owner-connect advanced-only">
@@ -186,7 +190,7 @@
           <details class="panel card disclosure">
             <summary class="card-head"><i data-lucide="settings-2" aria-hidden="true"></i><div class="card-text"><span class="panel-kicker">AVANZADO</span><h3>Opciones avanzadas</h3><p>Mantenimiento del launcher e información para soporte.</p></div></summary>
             <div class="card-row"><i data-lucide="trash-2" aria-hidden="true"></i><div class="card-text"><strong>Archivos temporales</strong><small>Limpia descargas incompletas sin tocar mundos ni mods personales.</small></div><div class="card-controls"><button id="clean-caches" class="secondary">Limpiar</button></div></div>
-            <div class="card-row"><i data-lucide="info" aria-hidden="true"></i><div class="card-text"><strong id="launcher-about-version">Launcher 0.4.7</strong><small id="client-id">Cargando…</small></div></div>
+            <div class="card-row"><i data-lucide="info" aria-hidden="true"></i><div class="card-text"><strong id="launcher-about-version">Launcher 0.4.8</strong><small id="client-id">Cargando…</small></div></div>
           </details>
           </div>
         </div>

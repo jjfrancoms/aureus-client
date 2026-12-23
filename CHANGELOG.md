@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.8
+
+- Servidores: cada servidor muestra su estado en una etiqueta («En línea · jugadores · ms», «Apagado», «Sin respuesta») y otra con lo que falta para jugar. El botón «Comprobar estado» vuelve a mirarlos todos.
+- Las noticias de la red se muestran en su propio panel a la derecha, con fechas cortas.
+- Botón «Mapa» en la tarjeta del servidor cuando tiene un mapa en vivo (squaremap, BlueMap o Dynmap): abre el mapa en una ventana aparte para ver el mundo y a los jugadores antes de entrar.
+- Owner: campo «Mapa en vivo (opcional)» en el editor de servidor, con la dirección http(s) del mapa.
+- La opción de preparar servidores en segundo plano pasa a Ajustes.
+- La imagen de fondo de Inicio se ve entera a cualquier tamaño de ventana, sin recortes ni zoom; el espacio que sobra se rellena con la misma imagen difuminada.
+- Al abrir Minecraft el aviso dice «Minecraft 1.21.11 está abierto» en vez de mostrar el PID.
+
 ## 0.4.7
 
 - Servidores de Aternos (y otros hosts que usan un registro SRV): el ping encuentra el puerto real y «Jugar» entra con la dirección tal como se escribió, con sus mayúsculas. Antes salía «Sin respuesta» y no se podía entrar.
