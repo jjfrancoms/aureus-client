@@ -2,10 +2,10 @@
   "address": "aternos.me",
   "branding": {
     "accent": null,
-    "background": null,
-    "logo": null
+    "background": "branding/HITLER_MINECRAFTNIANA.jpg",
+    "logo": "branding/Logo ReTSA.png"
   },
-  "description": "",
+  "description": "Rust",
   "exclusiveMods": true,
   "includeAureusMod": true,
   "loader": {
@@ -23,6 +23,6 @@
       "version": "latest"
     }
   ],
-  "name": "server prueba",
+  "name": "Projecto Obsidia",
   "news": []
 }
