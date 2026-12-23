@@ -1880,3 +1880,8 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .home-preview .home-preview-bar button { flex: none; min-height: 32px; padding: 0 14px; }
 .owner-column .owner-cover .card-head { flex: 1; align-items: center; }
 .owner-column .owner-cover .card-action { margin-left: auto; }
+/* Vista previa del logo: aro alrededor del círculo de la barra lateral. */
+.home-preview-logo .rail-instance .brand-mark { box-shadow: 0 0 0 3px var(--network-accent, #f5b942), 0 0 0 10px color-mix(in srgb, var(--network-accent, #f5b942) 25%, transparent); animation: logo-spot 1.6s ease-in-out infinite; }
+@keyframes logo-spot { 50% { box-shadow: 0 0 0 3px var(--network-accent, #f5b942), 0 0 0 16px transparent; } }
+.reduce-motion .home-preview-logo .rail-instance .brand-mark, .home-preview-logo.reduce-motion .rail-instance .brand-mark { animation: none; }
+@media (prefers-reduced-motion: reduce) { .home-preview-logo .rail-instance .brand-mark { animation: none; } }

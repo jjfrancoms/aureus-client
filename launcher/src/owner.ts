@@ -31,7 +31,7 @@ type Hooks = {
   // Logo y fondo que ya ven los jugadores (data: URL), para la vista previa.
   publishedBranding: () => { logo: string | null; background: string | null };
   // Muestra el Inicio con la apariencia del borrador hasta que se sale.
-  previewHome: (branding: HomeBranding) => void;
+  previewHome: (branding: HomeBranding, focus: "logo" | "background") => void;
 };
 export type HomeBranding = { name: string; accent: string | null; logo: string | null; background: string | null };
 
@@ -134,14 +134,14 @@ function brandingPreview(key: "logo" | "background"): string | null {
 
 // Abre el Inicio tal como lo verán los jugadores con el borrador actual:
 // nombre, color, logo y fondo juntos.
-function previewHome() {
+function previewHome(focus: "logo" | "background") {
   if (!network) return;
   hooks.previewHome({
     name: network.name ?? "",
     accent: network.branding?.accent ?? null,
     logo: brandingPreview("logo"),
     background: brandingPreview("background"),
-  });
+  }, focus);
 }
 
 function openGitHub(url: string | null | undefined) {
@@ -318,7 +318,7 @@ function render() {
     return h("div", { class: "owner-media-row" },
       h("div", { class: "owner-media-head" }, h("label", { text: label }),
         h("div", { class: "owner-media-actions" },
-          net.branding?.[key] ? button("Vista previa", "secondary", previewHome, { title: "Ver el Inicio como lo verán tus jugadores" }) : null,
+          net.branding?.[key] ? button("Vista previa", "secondary", () => previewHome(key), { title: "Ver el Inicio como lo verán tus jugadores" }) : null,
           picker)),
       h("small", { class: "owner-file-name", text: brandingInfo(key) }));
   };

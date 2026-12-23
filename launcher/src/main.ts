@@ -278,7 +278,8 @@ function syncBackgroundPlayback() {
 type HomeSnapshot = { mark: Node[]; hasLogo: boolean; name: string; title: string; accent: string; media: string | null; video: boolean };
 let homePreview: HomeSnapshot | null = null;
 
-function startHomePreview(branding: HomeBranding) {
+// focus "logo" resalta dónde aparece el logo; "background" muestra el fondo.
+function startHomePreview(branding: HomeBranding, focus: "logo" | "background") {
   const mark = el(".brand-mark");
   const image = el<HTMLImageElement>("#custom-background");
   const player = el<HTMLVideoElement>("#custom-background-video");
@@ -301,6 +302,10 @@ function startHomePreview(branding: HomeBranding) {
   }
   setStageMedia(branding.background, branding.background?.startsWith("data:video/") ?? false);
   root.classList.add("home-preview");
+  root.classList.toggle("home-preview-logo", focus === "logo");
+  el("#home-preview-text").textContent = focus === "logo"
+    ? (branding.logo ? "Tu logo va en el círculo de arriba a la izquierda; se recorta al centro." : "Todavía no elegiste un logo: se ve el ícono de Aureus.")
+    : "Así verán el Inicio tus jugadores con los cambios sin publicar.";
   switchView("home");
 }
 
@@ -309,7 +314,7 @@ function endHomePreview() {
   if (!saved) return;
   homePreview = null;
   const root = document.documentElement;
-  root.classList.remove("home-preview");
+  root.classList.remove("home-preview", "home-preview-logo");
   const mark = el(".brand-mark");
   mark.replaceChildren(...saved.mark);
   mark.classList.toggle("has-logo", saved.hasLogo);
