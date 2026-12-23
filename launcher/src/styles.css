@@ -1857,3 +1857,70 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .launch-lock-banner button { padding: 6px 12px; font-size: 11px; white-space: nowrap; }
 .launch-locked body:not(.home-active) .launch-lock-banner { display: flex; }
 .launch-locked .view:not([data-view-panel="home"]) > * { opacity: .55; transition: opacity .18s ease; }
+
+/* Owner · Nombre y apariencia: campos a la izquierda; logo y fondo a la derecha,
+   cada uno con su nombre, botones y el archivo debajo. */
+.owner-red { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px 24px; align-items: start; }
+.owner-red-fields, .owner-red-media { display: grid; gap: 14px; min-width: 0; }
+.owner-media-row { display: grid; gap: 6px; min-width: 0; }
+.owner-media-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.owner-media-head label { color: var(--ui-text-2); font-size: 12px; font-weight: 600; }
+.owner-media-actions { display: flex; gap: 8px; flex: none; }
+.owner-media-actions button { min-height: 34px; padding: 0 14px; }
+.owner-media-actions button:disabled { opacity: .5; }
+.owner-media-row .owner-file-name { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 560px) { .owner-red { grid-template-columns: minmax(0, 1fr); } }
+.owner-column { container-type: inline-size; }
+/* Portada de Inicio en la columna derecha: solo título y botones. */
+.owner-column .owner-cover .card-text p { display: none; }
+.owner-column .owner-cover { margin-bottom: 0; }
+/* Vista previa del Inicio desde Owner: barra fija arriba para volver. */
+.home-preview-bar { display: none; }
+.home-preview .home-preview-bar { position: fixed; top: 14px; left: 50%; z-index: 900; display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 120px); padding: 8px 8px 8px 16px; transform: translateX(-50%); border: 1px solid var(--ui-line-strong); border-radius: 10px; background: rgba(13,15,14,.92); box-shadow: 0 12px 40px rgba(0,0,0,.5); color: var(--ui-text-2); font-size: 12.5px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.home-preview .home-preview-bar b { color: var(--ui-text); }
+.home-preview .home-preview-bar button { flex: none; min-height: 32px; padding: 0 14px; }
+.owner-column .owner-cover .card-head { flex: 1; align-items: center; }
+.owner-column .owner-cover .card-action { margin-left: auto; }
+/* Vista previa del logo: aro alrededor del círculo de la barra lateral. */
+.home-preview-logo .rail-instance .brand-mark { box-shadow: 0 0 0 3px var(--network-accent, #f5b942), 0 0 0 10px color-mix(in srgb, var(--network-accent, #f5b942) 25%, transparent); animation: logo-spot 1.6s ease-in-out infinite; }
+@keyframes logo-spot { 50% { box-shadow: 0 0 0 3px var(--network-accent, #f5b942), 0 0 0 16px transparent; } }
+.reduce-motion .home-preview-logo .rail-instance .brand-mark, .home-preview-logo.reduce-motion .rail-instance .brand-mark { animation: none; }
+@media (prefers-reduced-motion: reduce) { .home-preview-logo .rail-instance .brand-mark { animation: none; } }
+/* Editor de servidor: dos columnas y barra de guardar fija abajo. */
+.owner-editor { display: grid; gap: 14px; }
+.owner-editor-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.owner-address { display: flex; gap: 8px; }
+.owner-address input { flex: 1; min-width: 0; }
+.owner-address button { flex: none; }
+.owner-ping:empty { display: none; }
+.owner-ping[data-state="good"] { color: var(--accent, #3fb68b); }
+.owner-ping[data-state="bad"] { color: #e07a6a; }
+.owner-editor-bar { position: sticky; bottom: 12px; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 10px 10px 18px; border: 1px solid var(--ui-line-strong); border-radius: 12px; background: rgba(13,15,14,.94); box-shadow: 0 12px 40px rgba(0,0,0,.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.owner-editor-state { color: var(--ui-text-2); font-size: 13px; }
+.owner-editor-bar.dirty .owner-editor-state { color: var(--ui-text); font-weight: 600; }
+.owner-editor-bar.dirty .owner-editor-state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #f5b942; vertical-align: 1px; }
+.owner-editor-bar .actions { display: flex; gap: 8px; }
+/* Tarjeta de muestra y miniatura del fondo en Apariencia. */
+.owner-server-card { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 12px; }
+.owner-server-card .network-server-icon { width: 44px; height: 44px; }
+.owner-server-card button { pointer-events: none; }
+.owner-thumb { aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.owner-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.owner-spot { animation: owner-spot 1.4s ease-in-out 2; }
+@keyframes owner-spot { 50% { box-shadow: 0 0 0 3px var(--server-accent, #3fb68b), 0 0 0 10px transparent; } }
+@media (prefers-reduced-motion: reduce) { .owner-spot { animation: none; } }
+@media (max-width: 1199px) { .owner-editor-columns { grid-template-columns: minmax(0, 1fr); } }
+.owner-cover[hidden], .owner-thumb[hidden], .owner-media-actions [hidden] { display: none !important; }
+.owner-editor-bar .actions { margin: 0; align-items: center; }
+/* Mods con icono y archivos propios agrupados. */
+.owner-mod-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.owner-mod-name > div:last-child { min-width: 0; }
+.owner-mod-icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: rgba(255,255,255,.06); font-weight: 800; }
+.owner-mod-icon img { width: 100%; height: 100%; object-fit: cover; }
+.owner-file-group { display: grid; gap: 8px; }
+.owner-file-group + .owner-file-group { margin-top: 10px; }
+.owner-file-group-head { display: grid; gap: 2px; }
+.owner-file-group-head small { color: var(--muted); font-size: 12px; }
+.owner-file-group .muted-copy { margin: 0; font-size: 12.5px; }
+.owner-list .content-entry > div.owner-mod-name:first-child { display: flex; align-items: center; gap: 12px; }
+.owner-mod-name > div:last-child { display: grid; gap: 3px; }
