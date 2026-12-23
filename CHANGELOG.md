@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.7
+
+- Servidores de Aternos (y otros hosts que usan un registro SRV): el ping encuentra el puerto real y «Jugar» entra con la dirección tal como se escribió, con sus mayúsculas. Antes salía «Sin respuesta» y no se podía entrar.
+- Un servidor de Aternos apagado se muestra como apagado, no como «En línea».
+- Owner: si un servidor no se puede guardar, el motivo aparece en la barra de guardar. Un servidor nuevo empieza con el Fabric Loader estable más reciente.
+
 ## 0.4.6
 
 - Se puede cancelar el inicio en cualquier momento, también mientras se descarga o prepara Minecraft. Mientras arranca, los ajustes quedan bloqueados para que nada cambie a mitad.
