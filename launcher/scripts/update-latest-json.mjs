@@ -33,8 +33,9 @@ const msi = entryFor(pick(".msi"));
 
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 manifest.platforms ??= {};
-// Igual que tauri-action: la clave genérica de Windows apunta al MSI.
-manifest.platforms["windows-x86_64"] = msi;
+// Igual que tauri-action con updaterJsonPreferNsis: la clave genérica de
+// Windows apunta al instalador normal (setup.exe), no al MSI.
+manifest.platforms["windows-x86_64"] = nsis;
 manifest.platforms["windows-x86_64-msi"] = msi;
 manifest.platforms["windows-x86_64-nsis"] = nsis;
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
