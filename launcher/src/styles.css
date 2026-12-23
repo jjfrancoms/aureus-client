@@ -575,7 +575,8 @@ main {
 .launch-confirmation > form > p { margin: 0 0 22px; color: var(--muted); }
 .launch-summary { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; background: var(--border); }
 .launch-summary div { padding: 13px 15px; background: #121513; }
-.launch-summary div:last-child { grid-column: 1 / -1; }
+/* Con servidor son seis datos en 2×3; sin él, Contenido ocupa la fila final entera. */
+.launch-summary:has(#confirm-server-row[hidden]) div:last-child { grid-column: 1 / -1; }
 .launch-summary span, .launch-summary b { display: block; }
 .launch-summary span { margin-bottom: 4px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .1em; }
 .launch-summary b { font-size: 13px; overflow-wrap: anywhere; }
