@@ -30,7 +30,10 @@ type Hooks = {
   openView: (view: "owner" | "settings") => void;
   // Logo y fondo que ya ven los jugadores (data: URL), para la vista previa.
   publishedBranding: () => { logo: string | null; background: string | null };
+  // Muestra el Inicio con la apariencia del borrador hasta que se sale.
+  previewHome: (branding: HomeBranding) => void;
 };
+export type HomeBranding = { name: string; accent: string | null; logo: string | null; background: string | null };
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const GITHUB_TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new";
@@ -129,18 +132,16 @@ function brandingPreview(key: "logo" | "background"): string | null {
   return hooks.publishedBranding()[key];
 }
 
-function showPreview(title: string, src: string) {
-  const media = src.startsWith("data:video/")
-    ? h("video", { src, autoplay: true, loop: true, muted: true, playsInline: true, controls: true })
-    : h("img", { src, alt: title });
-  const dialog = h("dialog", { class: "launch-confirmation owner-preview" },
-    h("form", { method: "dialog" },
-      kicker("VISTA PREVIA"), h("h2", { text: title }),
-      h("div", { class: "owner-preview-media" }, media),
-      h("div", { class: "confirmation-actions" }, h("button", { class: "secondary", text: "Cerrar", value: "close" })))) as HTMLDialogElement;
-  dialog.addEventListener("close", () => dialog.remove());
-  document.body.append(dialog);
-  dialog.showModal();
+// Abre el Inicio tal como lo verán los jugadores con el borrador actual:
+// nombre, color, logo y fondo juntos.
+function previewHome() {
+  if (!network) return;
+  hooks.previewHome({
+    name: network.name ?? "",
+    accent: network.branding?.accent ?? null,
+    logo: brandingPreview("logo"),
+    background: brandingPreview("background"),
+  });
 }
 
 function openGitHub(url: string | null | undefined) {
@@ -314,14 +315,10 @@ function render() {
   const mediaRow = (key: "logo" | "background", label: string, help: string) => {
     const picker = imagePicker(key);
     picker.title = help;
-    const preview = brandingPreview(key);
     return h("div", { class: "owner-media-row" },
       h("div", { class: "owner-media-head" }, h("label", { text: label }),
         h("div", { class: "owner-media-actions" },
-          net.branding?.[key] ? button("Vista previa", "secondary", () => preview && showPreview(label, preview), {
-            disabled: !preview,
-            title: preview ? "" : "Publica los cambios para ver esta imagen aquí",
-          }) : null,
+          net.branding?.[key] ? button("Vista previa", "secondary", previewHome, { title: "Ver el Inicio como lo verán tus jugadores" }) : null,
           picker)),
       h("small", { class: "owner-file-name", text: brandingInfo(key) }));
   };

@@ -6,7 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { check } from "@tauri-apps/plugin-updater";
 import { exit, relaunch } from "@tauri-apps/plugin-process";
 import { siDiscord, siGithub } from "simple-icons";
-import { loadOwnerPanel, setupOwner } from "./owner";
+import { loadOwnerPanel, setupOwner, type HomeBranding } from "./owner";
 import { paintAvatar, renderSkinBody, renderSkinHead, SkinViewer } from "./skin-head";
 
 type Status = { clientId: string; minecraftVersion: string; minecraftDirectory: string | null; modInstalled: boolean; javaAvailable: boolean; fabricInstalled: boolean; fabricApiInstalled: boolean };
@@ -272,6 +272,54 @@ function syncBackgroundPlayback() {
   else void player.play().catch(() => undefined);
 }
 
+// ── Vista previa del Inicio desde Owner ────────────────────────────────────
+// Guarda cómo estaba la marca y el fondo, aplica la apariencia del borrador y
+// lo restaura todo al salir. No cambia nada guardado.
+type HomeSnapshot = { mark: Node[]; hasLogo: boolean; name: string; title: string; accent: string; media: string | null; video: boolean };
+let homePreview: HomeSnapshot | null = null;
+
+function startHomePreview(branding: HomeBranding) {
+  const mark = el(".brand-mark");
+  const image = el<HTMLImageElement>("#custom-background");
+  const player = el<HTMLVideoElement>("#custom-background-video");
+  homePreview ??= {
+    mark: [...mark.childNodes].map(node => node.cloneNode(true)),
+    hasLogo: mark.classList.contains("has-logo"),
+    name: el(".brand-name").textContent ?? "",
+    title: document.title,
+    accent: document.documentElement.style.getPropertyValue("--network-accent"),
+    media: !player.hidden ? player.getAttribute("src") : !image.hidden ? image.getAttribute("src") : null,
+    video: !player.hidden,
+  };
+  const root = document.documentElement;
+  if (branding.accent && SAFE_COLOR.test(branding.accent)) root.style.setProperty("--network-accent", branding.accent);
+  else root.style.removeProperty("--network-accent");
+  if (branding.name) el(".brand-name").textContent = branding.name.toUpperCase();
+  if (branding.logo) {
+    mark.replaceChildren(Object.assign(document.createElement("img"), { src: branding.logo, alt: "" }));
+    mark.classList.add("has-logo");
+  }
+  setStageMedia(branding.background, branding.background?.startsWith("data:video/") ?? false);
+  root.classList.add("home-preview");
+  switchView("home");
+}
+
+function endHomePreview() {
+  const saved = homePreview;
+  if (!saved) return;
+  homePreview = null;
+  const root = document.documentElement;
+  root.classList.remove("home-preview");
+  const mark = el(".brand-mark");
+  mark.replaceChildren(...saved.mark);
+  mark.classList.toggle("has-logo", saved.hasLogo);
+  el(".brand-name").textContent = saved.name;
+  document.title = saved.title;
+  if (saved.accent) root.style.setProperty("--network-accent", saved.accent);
+  else root.style.removeProperty("--network-accent");
+  setStageMedia(saved.media, saved.video);
+}
+
 function displayBackground(blob: Blob | null) {
   if (backgroundObjectUrl) {
     URL.revokeObjectURL(backgroundObjectUrl);
@@ -348,6 +396,8 @@ function showToast(message: string, tone: "success" | "error" = "success") {
 }
 
 function switchView(view: ViewName) {
+  // Salir de Inicio termina la vista previa de la red y devuelve lo de antes.
+  if (homePreview && view !== "home") endHomePreview();
   all(".nav-item, .rail-btn[data-view]").forEach(button => {
     const active = button.dataset.view === view;
     button.classList.toggle("active", active);
@@ -1745,6 +1795,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     toast: showToast,
     openView: view => switchView(view),
     publishedBranding: () => ({ logo: network?.logo ?? null, background: network?.background ?? null }),
+    previewHome: startHomePreview,
   }).catch(error => console.error("owner", error));
   all<HTMLElement>("[data-open-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.openView as ViewName)));
   localStorage.removeItem("aureus.sidebarCollapsed");
@@ -1975,6 +2026,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     switchView("performance");
   });
   el("#cancel-launch").addEventListener("click", cancelLaunch);
+  el("#home-preview-exit").addEventListener("click", () => switchView("owner"));
   el("#launch-lock-cancel").addEventListener("click", cancelLaunch);
   el("#kill-game").addEventListener("click", killMinecraft);
   await Promise.allSettled([refreshRuntime(), loadSelectedVersion().then(() => refreshManagedInstances())]);
