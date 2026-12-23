@@ -251,7 +251,20 @@ async function readServer(sourceDir, id) {
     modrinth: raw.modrinth ?? [],
     branding: raw.branding ?? {},
     news: validateNews(raw.news, id),
+    mapUrl: validateMapUrl(raw.mapUrl, id),
   };
+}
+
+// Mapa en vivo opcional (squaremap, BlueMap, Dynmap…): solo páginas http(s).
+function validateMapUrl(value, id) {
+  if (value === undefined || value === null || String(value).trim() === "") return undefined;
+  const text = String(value).trim();
+  let url;
+  try { url = new URL(text); } catch { fail(`${id}: "mapUrl" no es una dirección válida`); }
+  if (text.length > 300 || !["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password) {
+    fail(`${id}: "mapUrl" debe ser una página http(s), por ejemplo http://play.miservidor.net:8080`);
+  }
+  return text;
 }
 
 export async function buildNetwork({ sourceDir, outDir, baseUrl, privateKeyPem, sequence, fetchImpl = fetch, generatedAt }) {
@@ -303,6 +316,7 @@ export async function buildNetwork({ sourceDir, outDir, baseUrl, privateKeyPem, 
       branding: await publishBranding(publisher, id, server.directory, server.branding, id),
       news: server.news,
       fileCount: files.length,
+      ...(server.mapUrl ? { mapUrl: server.mapUrl } : {}),
     });
   }
   const index = {

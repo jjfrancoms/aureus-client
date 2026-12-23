@@ -1837,7 +1837,7 @@ async fn launch_selected_minecraft(
         }
         let _ = monitor.emit("game-state", message);
     });
-    Ok(format!("Minecraft {version} iniciado (PID {pid})"))
+    Ok(format!("Minecraft {version} está abierto"))
 }
 
 #[tauri::command]
@@ -2289,6 +2289,7 @@ pub fn run() {
             owner::owner_publish,
             owner::owner_publish_status,
             owner::owner_mod_versions,
+            network::open_server_map,
             owner::owner_loader_versions,
             owner::owner_mod_projects,
             sync_network_server
