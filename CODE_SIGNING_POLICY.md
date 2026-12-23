@@ -2,20 +2,30 @@
 
 ## Current status
 
-Aureus installers are not signed with an operating-system code signing
-certificate (Windows Authenticode or Apple Developer ID). Windows signing through
-[SignPath](https://signpath.org/) is still pending, so Windows SmartScreen and
-macOS Gatekeeper may warn when installing. Once signing is in place, only release artifacts built from a public `v*` tag by
-the repository's GitHub Actions workflow will be eligible for signing.
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+Windows signing through SignPath Foundation has been requested and is not
+active yet. Until it is, Windows installers are unsigned and Windows
+SmartScreen may warn when installing. macOS installers are not signed with an
+Apple Developer ID, so macOS Gatekeeper may also warn.
+
+Only the Windows installers (`*-setup.exe` and `*.msi`) built from a public
+`v*` tag by the repository's GitHub Actions workflow
+([`.github/workflows/package.yml`](.github/workflows/package.yml)) on
+GitHub-hosted runners are submitted for signing. Nothing built on a personal
+machine is signed.
 
 Tauri updater artifacts are independently signed with the updater key stored
 in GitHub Secrets, and the launcher verifies that signature before installing
-an update.
+an update. Because Authenticode signing changes the installer bytes, the
+workflow creates the updater signature again after SignPath signs the file.
 
 ## Roles
 
 - Committer and reviewer: [jjfrancoms](https://github.com/jjfrancoms)
 - Approver: [jjfrancoms](https://github.com/jjfrancoms)
+
+All team members use multi-factor authentication for GitHub and SignPath.
 
 Changes proposed by other contributors require review before merging. Every
 code-signing request requires explicit approval by the approver.

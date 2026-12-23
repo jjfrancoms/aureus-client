@@ -9,26 +9,39 @@ permissions:
   contents: write
 
 jobs:
+  # Decide si Windows se firma con SignPath. Mientras la variable del
+  # repositorio SIGNPATH_ORGANIZATION_ID esté vacía, todo sigue como antes:
+  # Windows se arma con tauri-action junto a macOS y Linux, sin firma.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      sign-windows: ${{ steps.plan.outputs.sign-windows }}
+    steps:
+      - id: plan
+        env:
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+        run: |
+          # Un solo paquete universal (Intel + Apple Silicon) para macOS.
+          macos='{"os":"macos-latest","artifact":"macOS","args":"--target universal-apple-darwin","rust-targets":"aarch64-apple-darwin,x86_64-apple-darwin"}'
+          windows='{"os":"windows-latest","artifact":"Windows","args":"","rust-targets":""}'
+          # AppImage, .deb y .rpm. ubuntu-22.04 mantiene una glibc antigua
+          # para que el AppImage funcione en más distribuciones.
+          linux='{"os":"ubuntu-22.04","artifact":"Linux","args":"","rust-targets":""}'
+          if [ -n "$SIGNPATH_ORGANIZATION_ID" ]; then
+            echo "sign-windows=true" >> "$GITHUB_OUTPUT"
+            echo "matrix=[$macos,$linux]" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign-windows=false" >> "$GITHUB_OUTPUT"
+            echo "matrix=[$macos,$windows,$linux]" >> "$GITHUB_OUTPUT"
+          fi
+
   package:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Un solo paquete universal (Intel + Apple Silicon) para macOS.
-          - os: macos-latest
-            artifact: macOS
-            args: --target universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-          - os: windows-latest
-            artifact: Windows
-            args: ""
-            rust-targets: ""
-          # AppImage, .deb y .rpm. ubuntu-22.04 mantiene una glibc antigua
-          # para que el AppImage funcione en más distribuciones.
-          - os: ubuntu-22.04
-            artifact: Linux
-            args: ""
-            rust-targets: ""
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -94,8 +107,121 @@ jobs:
             launcher/src-tauri/target/**/release/bundle/**/latest.json
           if-no-files-found: error
 
+  # Windows firmado con SignPath Foundation. Solo corre cuando la variable
+  # SIGNPATH_ORGANIZATION_ID tiene valor. Va después de "package" para que el
+  # release en borrador y su latest.json ya existan.
+  package-windows-signed:
+    needs: [plan, package]
+    if: needs.plan.outputs.sign-windows == 'true'
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Minecraft client (Windows)
+        run: .\gradlew.bat build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+        working-directory: launcher
+      - run: npm run prepare-assets
+        working-directory: launcher
+      - name: Build Windows installers (sin firma de Windows todavía)
+        working-directory: launcher
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          AUREUS_DISCORD_CLIENT_ID: ${{ vars.AUREUS_DISCORD_CLIENT_ID }}
+        run: npm run tauri build
+      - name: Juntar los instaladores para SignPath
+        shell: pwsh
+        run: |
+          $out = New-Item -ItemType Directory -Force -Path unsigned
+          $files = @(Get-ChildItem launcher/src-tauri/target/release/bundle/nsis/*-setup.exe) +
+                   @(Get-ChildItem launcher/src-tauri/target/release/bundle/msi/*.msi)
+          if ($files.Count -ne 2) { throw "Se esperaban 2 instaladores y hay $($files.Count)" }
+          # GitHub cambia los espacios por puntos al subir assets; se hace aquí
+          # para que los nombres firmados, los .sig y latest.json coincidan.
+          foreach ($file in $files) {
+            Copy-Item $file.FullName (Join-Path $out ($file.Name -replace ' ', '.'))
+          }
+          Get-ChildItem $out
+      - name: Subir instaladores sin firmar
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aureus-Windows-unsigned
+          path: unsigned/
+          if-no-files-found: error
+      - name: Firmar con SignPath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          # Cada firma la aprueba a mano el aprobador en SignPath.
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: Comprobar la firma de Windows
+        shell: pwsh
+        run: |
+          foreach ($file in Get-ChildItem signed -File) {
+            $signature = Get-AuthenticodeSignature $file.FullName
+            if ($signature.Status -ne 'Valid') { throw "$($file.Name): firma $($signature.Status)" }
+            Write-Host "$($file.Name): firmado por $($signature.SignerCertificate.Subject)"
+          }
+      - name: Volver a firmar para el actualizador
+        # La firma de Windows cambia los bytes del instalador, así que el .sig
+        # que generó tauri build ya no vale y se crea uno nuevo.
+        shell: bash
+        working-directory: launcher
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          for file in ../signed/*.exe ../signed/*.msi; do
+            npm run tauri signer sign -- "$file"
+            test -s "$file.sig"
+          done
+      - name: Subir a la release y actualizar latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v$(node -p "require('./launcher/src-tauri/tauri.conf.json').version")"
+          gh release upload "$tag" signed/* --repo "$GITHUB_REPOSITORY" --clobber
+          mkdir -p manifest
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir manifest --clobber
+          node launcher/scripts/update-latest-json.mjs manifest/latest.json signed "$GITHUB_REPOSITORY" "$tag"
+          gh release upload "$tag" manifest/latest.json --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aureus-Windows
+          path: signed/
+          if-no-files-found: error
+
   publish:
-    needs: package
+    needs: [package, package-windows-signed]
+    # Windows firmado puede omitirse (sin SignPath configurado), pero si corre
+    # tiene que terminar bien para publicar.
+    if: >-
+      always() &&
+      needs.package.result == 'success' &&
+      (needs.package-windows-signed.result == 'success' || needs.package-windows-signed.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - name: Publicar solo cuando Windows, macOS y Linux estén completos
