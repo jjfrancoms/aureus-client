@@ -75,7 +75,9 @@ impl ServerAddress {
             if host.len() > 253 || !host.split('.').all(label_ok) {
                 return Err(invalid());
             }
-            (host.to_ascii_lowercase(), port)
+            // Se respetan las mayúsculas: Aternos, por ejemplo, solo acepta el
+            // nombre tal cual. Las comparaciones se hacen sin distinguirlas.
+            (host.to_string(), port)
         };
         let port: u16 = port.parse().map_err(|_| invalid())?;
         if port == 0 {
@@ -137,7 +139,7 @@ pub fn save_server(name: String, address: String) -> Result<SavedServer, String>
         return Err("El nombre del servidor debe tener hasta 48 caracteres".into());
     }
     let mut servers = read_servers()?;
-    if servers.iter().any(|server| server.address == address) {
+    if servers.iter().any(|server| server.address.eq_ignore_ascii_case(&address)) {
         return Err("Ese servidor ya está en la lista".into());
     }
     if servers.len() >= MAX_SERVERS {
@@ -308,9 +310,50 @@ fn ping_blocking(address: ServerAddress) -> Result<ServerStatus, String> {
     Ok(parse_status(&json, latency))
 }
 
+/// Minecraft busca primero un registro SRV `_minecraft._tcp.<host>` cuando
+/// la dirección no lleva puerto: así funcionan Aternos y muchos hosts, que
+/// usan otro puerto distinto de 25565. Devuelve el host y puerto reales.
+async fn resolve_srv(host: &str) -> Option<ServerAddress> {
+    if host == "localhost" || host.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    let (config, mut options) = hickory_resolver::system_conf::read_system_conf().ok()?;
+    options.timeout = Duration::from_secs(3);
+    options.attempts = 1;
+    let resolver = hickory_resolver::TokioAsyncResolver::tokio(config, options);
+    let lookup = resolver
+        .srv_lookup(format!("_minecraft._tcp.{host}."))
+        .await
+        .ok()?;
+    let record = lookup.iter().min_by_key(|record| record.priority())?;
+    let mut resolved = srv_target(&record.target().to_utf8(), record.port())?;
+    if resolved.host.eq_ignore_ascii_case(host) {
+        resolved.host = host.to_string();
+    }
+    Some(resolved)
+}
+
+fn srv_target(target: &str, port: u16) -> Option<ServerAddress> {
+    let host = target.trim_end_matches('.');
+    if host.is_empty() || port == 0 {
+        return None;
+    }
+    let mut address = ServerAddress::parse(&format!("{host}:{port}")).ok()?;
+    // Se conserva tal cual: algunos hosts (Aternos) distinguen mayúsculas.
+    address.host = host.to_string();
+    Some(address)
+}
+
+
 #[tauri::command]
 pub async fn ping_server(address: String) -> Result<ServerStatus, String> {
-    let address = ServerAddress::parse(&address)?;
+    let explicit_port = address.trim().contains(':');
+    let mut address = ServerAddress::parse(&address)?;
+    if !explicit_port {
+        if let Some(resolved) = resolve_srv(&address.host).await {
+            address = resolved;
+        }
+    }
     let result = tauri::async_runtime::spawn_blocking(move || ping_blocking(address))
         .await
         .map_err(|e| e.to_string())?;
@@ -328,7 +371,7 @@ mod tests {
     fn addresses_are_validated_and_normalized() {
         assert_eq!(
             ServerAddress::parse("Mc.Hypixel.net").unwrap(),
-            ServerAddress { host: "mc.hypixel.net".into(), port: 25565 }
+            ServerAddress { host: "Mc.Hypixel.net".into(), port: 25565 }
         );
         assert_eq!(ServerAddress::parse("play.example.org:25570").unwrap().port, 25570);
         assert_eq!(ServerAddress::parse("[::1]:25566").unwrap().display(), "[::1]:25566");
@@ -356,6 +399,16 @@ mod tests {
             write_varint(&mut buffer, value);
             assert_eq!(read_varint(&mut buffer.as_slice()).unwrap(), value);
         }
+    }
+
+    #[test]
+    fn srv_targets_become_addresses() {
+        let address = srv_target("vanilland2.aternos.me.", 37425).unwrap();
+        assert_eq!(address.host, "vanilland2.aternos.me");
+        assert_eq!(address.port, 37425);
+        assert!(srv_target(".", 25565).is_none());
+        assert_eq!(srv_target("Vanilland2.aternos.me.", 37425).unwrap().host, "Vanilland2.aternos.me");
+        assert!(srv_target("play.example.org", 0).is_none());
     }
 
     #[test]

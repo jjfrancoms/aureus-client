@@ -467,16 +467,27 @@ function validateServer(id: string, config: ServerConfig): string | null {
   return null;
 }
 
+// El aviso general queda arriba de la página, fuera de la vista en el editor:
+// el motivo también se escribe en la barra de guardar.
+function editorProblem(message: string) {
+  hooks.notice(message, "error");
+  const bar = document.querySelector<HTMLElement>(".owner-editor-bar");
+  const state = bar?.querySelector<HTMLElement>(".owner-editor-state");
+  if (!bar || !state) return;
+  state.textContent = message;
+  bar.classList.add("error");
+}
+
 function saveEditor(idInput: HTMLInputElement | null) {
   if (!editing) return;
   const server = servers.get(editing.id)!;
   let id = editing.id;
   if (editing.id === NEW_KEY && idInput) {
     id = idInput.value.trim();
-    if (servers.has(id) || deleted.has(id)) return hooks.notice("Ya existe un servidor con ese identificador.", "error");
+    if (servers.has(id) || deleted.has(id)) return editorProblem(`Ya existe un servidor con el identificador «${id}». Usa otro.`);
   }
   const problem = validateServer(id, server.config);
-  if (problem) return hooks.notice(problem, "error");
+  if (problem) return editorProblem(problem);
   if (id !== editing.id) {
     servers.delete(editing.id);
     server.id = id;
@@ -519,14 +530,17 @@ function renderEditor() {
     h("div", { class: "actions" }, button("Cancelar", "secondary", () => closeEditor()), button("Guardar", "primary", () => saveEditor(idInput))));
   const snapshotUploads = editing.uploads;
   const snapshotRemoved = editing.removed;
-  const refreshBar = () => {
+  const refreshBar = (clearError = true) => {
     if (!editing) return;
+    // Un error al guardar se queda hasta que se vuelve a editar algo.
+    if (!clearError && editorBar.classList.contains("error")) return;
     const filesChanged = uploads.size !== snapshotUploads.size || removed.size !== snapshotRemoved.size
       || [...uploads].some(([path, upload]) => snapshotUploads.get(path) !== upload)
       || [...removed].some(path => !snapshotRemoved.has(path));
     const dirty = unsaved || filesChanged || JSON.stringify(config) !== editing.baseline;
     dirtyText.textContent = unsaved ? "Servidor nuevo · sin guardar" : dirty ? "Cambios sin guardar" : "Sin cambios";
     editorBar.classList.toggle("dirty", dirty);
+    editorBar.classList.remove("error");
   };
 
   // Probar conexión usa el mismo ping que la pestaña Servidores.
@@ -539,13 +553,19 @@ function renderEditor() {
     pingState.textContent = "Probando…";
     try {
       const result = await invoke<PingStatus>("ping_server", { address });
-      if (result.online) {
+      // Aternos y otros hosts contestan aunque el servidor esté apagado, con
+      // una versión tipo «● Offline».
+      const version = result.version.replace(/§./g, "").trim();
+      if (result.online && /offline/i.test(version)) {
+        pingState.dataset.state = "bad";
+        pingState.textContent = "La dirección es correcta, pero el servidor está apagado. Enciéndelo desde tu panel (por ejemplo, Aternos).";
+      } else if (result.online) {
         pingState.dataset.state = "good";
-        pingState.textContent = `En línea · ${result.version} · ${result.playersOnline}/${result.playersMax} jugadores${result.latencyMs !== null ? ` · ${result.latencyMs} ms` : ""}`;
+        pingState.textContent = `En línea · ${version} · ${result.playersOnline}/${result.playersMax} jugadores${result.latencyMs !== null ? ` · ${result.latencyMs} ms` : ""}`;
       } else {
         pingState.dataset.state = "bad";
         const aternos = /^aternos\.me(:\d+)?$/i.test(address) ? " En Aternos la dirección completa es tunombre.aternos.me." : "";
-        pingState.textContent = `Sin respuesta. Revisa la dirección y que el servidor esté encendido.${aternos}`;
+        pingState.textContent = `Sin respuesta${result.error ? ` (${result.error})` : ""}. Revisa la dirección y que el servidor esté encendido.${aternos}`;
       }
     } catch (error) {
       pingState.dataset.state = "bad";
@@ -561,7 +581,7 @@ function renderEditor() {
   const drawMcHint = () => {
     mcHint.textContent = config.includeAureusMod !== false && config.minecraft !== "1.21.11" ? "El mod de Aureus es para 1.21.11; en esta versión no se instalará." : "";
   };
-  const fillLoaders = async (pickRecommended: boolean) => {
+  const fillLoaders = async (pickRecommended: boolean, forceRecommended = false) => {
     loaderSelect.disabled = true;
     loaderHint.textContent = "Cargando versiones…";
     try {
@@ -569,7 +589,7 @@ function renderEditor() {
       if (!list.length) { loaderHint.textContent = `Fabric aún no tiene loader para ${config.minecraft}.`; return; }
       const recommended = list.find(item => item.stable)?.version ?? list[0].version;
       const known = list.some(item => item.version === config.loader.version);
-      if (!known && pickRecommended) config.loader.version = recommended;
+      if (forceRecommended || (!known && pickRecommended)) config.loader.version = recommended;
       const options = list.map(item => h("option", { value: item.version, text: `${item.version}${item.version === recommended ? " · recomendada" : item.stable ? "" : " · beta"}` }));
       if (!list.some(item => item.version === config.loader.version)) options.unshift(h("option", { value: config.loader.version, text: `${config.loader.version} · no existe para ${config.minecraft}` }));
       loaderSelect.replaceChildren(...options);
@@ -597,7 +617,8 @@ function renderEditor() {
   loaderSelect.addEventListener("change", () => { config.loader.version = loaderSelect.value; loaderHint.textContent = ""; });
   drawMcHint();
   void fillVersions();
-  void fillLoaders(false);
+  // Un servidor nuevo empieza con el loader estable más reciente.
+  void fillLoaders(false, unsaved);
 
   const general = h("article", { class: "panel owner-section" }, titleBlock("GENERAL", "Datos del servidor"),
     h("div", { class: "owner-grid" },
@@ -802,7 +823,8 @@ function renderEditor() {
     h("div", { class: "owner-column" }, look, newsCard, files));
   const editor = h("div", { class: "owner-editor" }, back, heading, columns, ...(unsaved ? [] : [danger]), editorBar);
   // Los campos cambian config directamente; tras cada edición se recalcula el aviso.
-  for (const type of ["input", "change", "click"]) editor.addEventListener(type, () => setTimeout(refreshBar));
+  for (const type of ["input", "change"]) editor.addEventListener(type, () => setTimeout(refreshBar));
+  editor.addEventListener("click", () => setTimeout(() => refreshBar(false)));
   refreshBar();
   parkCover(false);
   root.replaceChildren(editor);

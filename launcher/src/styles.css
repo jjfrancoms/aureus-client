@@ -1924,3 +1924,6 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .owner-file-group .muted-copy { margin: 0; font-size: 12.5px; }
 .owner-list .content-entry > div.owner-mod-name:first-child { display: flex; align-items: center; gap: 12px; }
 .owner-mod-name > div:last-child { display: grid; gap: 3px; }
+.owner-editor-bar.error { border-color: rgba(224,122,106,.6); }
+.owner-editor-bar.error .owner-editor-state { color: #e07a6a; font-weight: 600; }
+.owner-editor-bar.error .owner-editor-state::before { display: none; }

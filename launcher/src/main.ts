@@ -585,7 +585,8 @@ function networkCard(server: NetworkServer) {
   const installedCopy = state.textContent;
   state.textContent = `${installedCopy} · comprobando…`;
   void invoke<ServerStatus>("ping_server", { address: server.address }).then(status => {
-    state.textContent = status.online
+    const sleeping = status.online && /offline/i.test(status.version.replace(/§./g, ""));
+    state.textContent = sleeping ? "Servidor apagado · enciéndelo para jugar" : status.online
       ? `En línea · ${status.playersOnline}/${status.playersMax} jugadores${status.latencyMs !== null ? ` · ${status.latencyMs} ms` : ""}`
       : `${installedCopy} · sin respuesta al ping`;
   }).catch(() => { state.textContent = `${installedCopy} · sin respuesta al ping`; });
