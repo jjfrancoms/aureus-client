@@ -1582,14 +1582,18 @@ fn server_join_arguments(version_json_text: &str, server: &servers::ServerAddres
     }
 }
 
+// Asíncrono para no bloquear la ventana: así la «X» de cancelar responde
+// mientras se extraen las nativas y se arma el proceso.
 #[tauri::command]
-fn launch_selected_minecraft(
+async fn launch_selected_minecraft(
     app: tauri::AppHandle,
     auth: State<'_, AuthState>,
     runtime: State<'_, RuntimeState>,
     server: Option<String>,
     keep_open: Option<bool>,
 ) -> Result<String, String> {
+    // Un «Cancelar» de un intento anterior no debe frenar este inicio.
+    runtime.cancel_requested.store(false, Ordering::SeqCst);
     let hide_launcher = keep_open == Some(false);
     let server = server
         .filter(|value| !value.trim().is_empty())
@@ -1629,6 +1633,7 @@ fn launch_selected_minecraft(
     let base_meta = version_manager::read_launch_metadata(&descriptor.version_json)?;
     let natives = instance_dir.join("natives");
     version_manager::extract_natives(&descriptor.version_json, &minecraft, &natives)?;
+    ensure_not_cancelled(&runtime)?;
     let mut classpath =
         version_manager::classpath(&descriptor.version_json, &minecraft, &descriptor.client_jar)?;
     let mut main_class = base_meta.main_class;
@@ -1757,6 +1762,9 @@ fn launch_selected_minecraft(
         command.args(server_join_arguments(&version_text, server));
         emit_launch(&app, 80, "Servidor", format!("Entrando a {}", server.display()));
     }
+    // Último punto para cancelar: después, Minecraft ya está abierto y se
+    // cierra con «Cerrar Minecraft».
+    ensure_not_cancelled(&runtime)?;
     let mut child = command
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
