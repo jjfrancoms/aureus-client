@@ -1290,26 +1290,41 @@ pub(crate) fn detect_memory_mb() -> u64 {
                 / 1024;
         }
     }
+    // API de Windows directa: WMI (Get-CimInstance) falla en algunos equipos
+    // con «Clase no válida» y la RAM quedaba en 0, lo que limitaba todo a 2 GB.
     #[cfg(target_os = "windows")]
     {
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let mut command = std::process::Command::new("powershell");
-        command.creation_flags(CREATE_NO_WINDOW);
-        if let Ok(out) = command
-            .args([
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory",
-            ])
-            .output()
-        {
-            return String::from_utf8_lossy(&out.stdout)
-                .trim()
-                .parse::<u64>()
-                .unwrap_or(0)
-                / 1_048_576;
+        #[repr(C)]
+        struct MemoryStatusEx {
+            length: u32,
+            memory_load: u32,
+            total_phys: u64,
+            avail_phys: u64,
+            total_page_file: u64,
+            avail_page_file: u64,
+            total_virtual: u64,
+            avail_virtual: u64,
+            avail_extended_virtual: u64,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut status = MemoryStatusEx {
+            length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            memory_load: 0,
+            total_phys: 0,
+            avail_phys: 0,
+            total_page_file: 0,
+            avail_page_file: 0,
+            total_virtual: 0,
+            avail_virtual: 0,
+            avail_extended_virtual: 0,
+        };
+        // SAFETY: la estructura tiene el diseño de MEMORYSTATUSEX y su tamaño
+        // va en «length», como pide la API.
+        if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+            return status.total_phys / 1_048_576;
         }
     }
     0
@@ -1545,6 +1560,12 @@ pub fn read_benchmark(instance_id: String) -> Result<BenchmarkReport, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_installed_memory() {
+        // Ningún equipo que pueda correr las pruebas tiene menos de 512 MB.
+        assert!(detect_memory_mb() >= 512);
+    }
 
     #[test]
     fn instance_ids_reject_paths_and_accept_versions() {
