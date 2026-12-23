@@ -1,5 +1,9 @@
 # Changelog
 
+## Sin publicar
+
+- Prepara la firma de los instaladores de Windows con SignPath Foundation. Queda apagada hasta que se configure SignPath en el repositorio; mientras tanto las releases salen igual que antes.
+
 ## 0.4.5
 
 - La skin de Cuenta se gira arrastrando con el puntero (o con ← →); doble clic la vuelve al frente.
