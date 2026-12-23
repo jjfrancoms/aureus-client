@@ -1,7 +1,21 @@
 # Changelog
 
-## Sin publicar
+## 0.4.6
 
+- Se puede cancelar el inicio en cualquier momento, también mientras se descarga o prepara Minecraft. Mientras arranca, los ajustes quedan bloqueados para que nada cambie a mitad.
+- La confirmación de inicio muestra primero el servidor al que vas a entrar.
+- La RAM del equipo se detecta con la API de Windows. En equipos con WMI dañado salía «0 GB» y solo dejaba asignar 2 GB.
+- Los perfiles de rendimiento ya no borran el HUD ni los perfiles por servidor: solo cambian sus propios ajustes, y solo cuando eliges uno. Ahora coinciden con los del menú de Aureus dentro del juego.
+- Owner, tu red: «Nombre y apariencia» ordenado en dos columnas y «Vista previa» del Inicio completo, con el logo resaltado.
+- Owner, editor de servidor:
+  - Dos columnas, con una barra fija para guardar que avisa de los cambios sin guardar.
+  - «Probar conexión» junto a la dirección.
+  - Versión de Minecraft y Fabric Loader se eligen de una lista.
+  - Los mods de Modrinth muestran su nombre e icono.
+  - «Solo mis mods» pasa a llamarse «Bloquear mods del jugador».
+  - Los archivos propios se agrupan en «Siempre igual» y «Solo la primera vez».
+  - Apariencia con una tarjeta de muestra tal como sale en Inicio.
+- Logo y fondo se publican como logo.ext y fondo.ext.
 - Prepara la firma de los instaladores de Windows con SignPath Foundation. Queda apagada hasta que se configure SignPath en el repositorio; mientras tanto las releases salen igual que antes.
 - Las notas de cada release mencionan la firma de SignPath Foundation, como pide SignPath para la página de descargas.
 
