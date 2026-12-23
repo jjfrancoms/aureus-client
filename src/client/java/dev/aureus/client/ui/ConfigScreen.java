@@ -239,7 +239,7 @@ public final class ConfigScreen extends Screen {
     private static ClientConfig config() { return ClientConfig.get(); }
     private static Component toggleLabel(String label, boolean enabled) { return Component.literal(label + ": " + (enabled ? "ON" : "OFF")); }
     private static Component valueLabel(String label, int value, String suffix) { return Component.literal(label + ": " + value + suffix); }
-    private static Component profileLabel() { return Component.literal("Perfil: " + config().profile); }
+    private static Component profileLabel() { return Component.literal("Perfil: " + OptimizationProfile.labelOf(config().profile)); }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
@@ -258,7 +258,7 @@ public final class ConfigScreen extends Screen {
         int y = 130;
         graphics.drawString(font, "ESTADO DEL CLIENTE", contentLeft, y, MUTED, false);
         graphics.drawString(font, "Aureus activo", contentLeft, y + 18, ACCENT, true);
-        graphics.drawString(font, "Perfil  " + config().profile, contentLeft, y + 34, TEXT, false);
+        graphics.drawString(font, "Perfil  " + OptimizationProfile.labelOf(config().profile), contentLeft, y + 34, TEXT, false);
         graphics.drawString(font, "Renderizado  " + config().renderDistance + " chunks", contentLeft, y + 48, TEXT, false);
         graphics.drawString(font, "Objetivo  " + config().targetFps + " FPS", contentLeft, y + 62, TEXT, false);
         graphics.drawString(font, "Usa el menú izquierdo para personalizar cada módulo.", contentLeft, y + 88, MUTED, false);
