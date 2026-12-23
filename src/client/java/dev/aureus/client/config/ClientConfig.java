@@ -93,6 +93,8 @@ public final class ClientConfig {
                 instance.viewBobbing = false;
                 instance.showCompatibility = false;
             }
+            // Versiones anteriores del launcher escribían «MAX» para Máximo FPS.
+            if ("MAX".equals(instance.profile)) instance.profile = "MAX_FPS";
             if (instance.hudOpacity <= 0) instance.hudOpacity = 78;
             if (instance.hudScalePercent <= 0) instance.hudScalePercent = 100;
             if (instance.itemsYPercent <= 0) instance.itemsYPercent = 50;

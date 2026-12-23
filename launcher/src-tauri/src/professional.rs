@@ -1315,36 +1315,78 @@ pub(crate) fn detect_memory_mb() -> u64 {
     0
 }
 
-#[tauri::command]
-pub fn sync_client_config(
-    instance_id: String,
-    profile: String,
-    render_distance: u32,
-    simulation_distance: u32,
-    target_fps: u32,
-) -> Result<String, String> {
-    let config = serde_json::json!({
-        "showFps":true, "showFrameTime":true, "showSessionMetrics":true, "showCps":true, "showKeystrokes":true,
-        "showPing":true, "showCoordinates":false, "showAttackCooldown":true, "showArmor":true, "showEffects":true,
-        "showMemory":false, "showCompatibility":false, "showItemCounters":true, "showBiome":false, "showDirection":true,
-        "reduceBackgroundFps":true, "compactHud":true, "limitParticles":true,
-        "adaptiveParticles":true, "applyVanillaOptimizations":true, "backgroundFps":30, "maxParticlesPerTick":25,
-        "targetFps":target_fps.clamp(30,240), "renderDistance":render_distance.clamp(2,32), "simulationDistance":simulation_distance.clamp(5,32),
-        "entityDistancePercent":50, "biomeBlendRadius":0, "mipmapLevels":0, "entityShadows":false, "viewBobbing":false,
-        "menuCollapsed":false, "hudX":6, "hudY":6, "keysXPercent":50, "keysY":6,
-        "combatX":-150, "combatY":6, "itemsX":-27, "itemsYPercent":50, "hudOpacity":78, "hudScalePercent":100, "captureMode":false,
-        "serverProfiles":{}, "serverHudProfiles":{}, "hudElementStyles":{}, "profile":profile, "configVersion":6
+/// Valores de cada perfil de rendimiento. Deben coincidir con
+/// `OptimizationProfile` del mod, que aplica los mismos al recorrerlos en el juego.
+fn profile_settings(profile: &str) -> Option<serde_json::Map<String, serde_json::Value>> {
+    // (nombre en el mod, distancia, simulación, FPS, partículas, entidades %, mezcla de biomas, mipmaps, sombras, balanceo)
+    let (name, render, simulation, fps, particles, entities, blend, mipmaps, shadows, bobbing) =
+        match profile.to_ascii_lowercase().as_str() {
+            "custom" => ("CUSTOM", 12, 8, 144, 25, 50, 0, 0, false, false),
+            "competitive" => ("COMPETITIVE", 8, 6, 240, 25, 50, 0, 0, false, false),
+            "memory_saver" => ("MEMORY_SAVER", 6, 5, 90, 25, 50, 0, 0, false, false),
+            "battery" => ("BATTERY", 6, 5, 60, 25, 50, 0, 0, false, false),
+            "max" | "max_fps" => ("MAX_FPS", 6, 5, 240, 60, 50, 0, 0, false, false),
+            "balanced" => ("BALANCED", 10, 8, 144, 220, 75, 2, 2, false, true),
+            "quality" => ("QUALITY", 16, 10, 120, 650, 100, 5, 4, true, true),
+            _ => return None,
+        };
+    let value = serde_json::json!({
+        "profile": name,
+        "renderDistance": render,
+        "simulationDistance": simulation,
+        "targetFps": fps,
+        "limitParticles": true,
+        "adaptiveParticles": name != "QUALITY",
+        "maxParticlesPerTick": particles,
+        "entityDistancePercent": entities,
+        "biomeBlendRadius": blend,
+        "mipmapLevels": mipmaps,
+        "entityShadows": shadows,
+        "viewBobbing": bobbing,
     });
+    value.as_object().cloned()
+}
+
+/// Mezcla el perfil en la configuración que ya tenga el mod. Solo cambian
+/// los valores de rendimiento: el HUD, sus estilos y los perfiles por
+/// servidor que el jugador ajustó dentro del juego se conservan.
+fn merge_profile(
+    existing: Option<&[u8]>,
+    settings: serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Value {
+    let mut config = existing
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+        .filter(serde_json::Value::is_object)
+        // Un archivo nuevo lleva la versión actual para que el mod no le
+        // aplique migraciones de configuraciones antiguas.
+        .unwrap_or_else(|| serde_json::json!({ "configVersion": 6 }));
+    let object = config.as_object_mut().expect("es un objeto");
+    for (key, value) in settings {
+        object.insert(key, value);
+    }
+    config
+}
+
+#[tauri::command]
+pub fn sync_client_config(instance_id: String, profile: String) -> Result<String, String> {
+    let settings =
+        profile_settings(&profile).ok_or_else(|| format!("Perfil desconocido: {profile}"))?;
     let path = instance_root(&instance_id)?
         .join("config")
         .join("aureus-client.json");
     let parent = path.parent().ok_or("Ruta de configuración no válida")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let existing = fs::read(&path).ok();
+    let config = merge_profile(existing.as_deref(), settings);
+    // Se escribe aparte y se reemplaza de una vez, para no dejar el archivo a
+    // medias si algo falla.
+    let temporary = path.with_extension("json.tmp");
     fs::write(
-        &path,
+        &temporary,
         serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
+    fs::rename(&temporary, &path).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
 }
 
@@ -1544,6 +1586,36 @@ pub fn read_benchmark(instance_id: String) -> Result<BenchmarkReport, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn profile_merge_keeps_hud_and_server_profiles() {
+        let existing = br#"{"hudX":120,"hudOpacity":40,"serverProfiles":{"mc.ejemplo.net":"QUALITY"},"profile":"CUSTOM","renderDistance":12,"configVersion":6}"#;
+        let merged = super::merge_profile(Some(existing), super::profile_settings("quality").unwrap());
+        assert_eq!(merged["hudX"], 120);
+        assert_eq!(merged["hudOpacity"], 40);
+        assert_eq!(merged["serverProfiles"]["mc.ejemplo.net"], "QUALITY");
+        assert_eq!(merged["profile"], "QUALITY");
+        assert_eq!(merged["renderDistance"], 16);
+        assert_eq!(merged["entityShadows"], true);
+    }
+
+    #[test]
+    fn profile_names_match_the_mod() {
+        for (launcher, mod_name) in [
+            ("custom", "CUSTOM"),
+            ("competitive", "COMPETITIVE"),
+            ("memory_saver", "MEMORY_SAVER"),
+            ("battery", "BATTERY"),
+            ("max", "MAX_FPS"),
+            ("balanced", "BALANCED"),
+            ("quality", "QUALITY"),
+        ] {
+            assert_eq!(super::profile_settings(launcher).unwrap()["profile"], mod_name);
+        }
+        assert!(super::profile_settings("inventado").is_none());
+        let fresh = super::merge_profile(None, super::profile_settings("max").unwrap());
+        assert_eq!(fresh["configVersion"], 6);
+    }
+
     use super::*;
 
     #[test]

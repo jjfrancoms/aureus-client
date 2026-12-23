@@ -1401,7 +1401,7 @@ async function recommendProfile() {
     // descripción y la configuración del mod coinciden con lo aplicado.
     const value = recommendedProfileOption[recommendation.profile] ?? "balanced";
     el<HTMLSelectElement>("#profile").value = value;
-    updateProfile(value);
+    updateProfile(value, true);
     setMemorySlider(recommendation.recommendedMemoryMb);
     if (activeInstance) {
       activeInstance.memoryMb = Number(el<HTMLInputElement>("#memory").value) * 1024;
@@ -1699,28 +1699,32 @@ async function login() {
   }
 }
 
-function updateProfile(profile: string) {
+// Muestra el perfil elegido. Solo con apply (el jugador lo cambió) se escribe
+// en la configuración del mod: al abrir el launcher no se toca nada, así lo
+// que se ajustó dentro del juego no se pierde.
+function updateProfile(profile: string, apply = false) {
   const copy: Record<string, string> = {
     custom: "12 chunks visibles y 8 de simulación, conservando partículas y efectos reducidos.",
     competitive: "Prioriza latencia, 1% low y claridad PvP: partículas mínimas, sombras fuera y distancia estable.",
-    memory_saver: "Reduce al mínimo seguro la distancia, efectos y memoria asignada para dejar más RAM libre al sistema.",
+    memory_saver: "Baja la distancia y los efectos al mínimo seguro y deja la memoria en 3 GB para que el sistema tenga más RAM libre.",
     battery: "Limita FPS en segundo plano, distancia y efectos para reducir consumo, temperatura y ruido del portátil.",
     max: "Reduce efectos y carga visual para priorizar la menor latencia y el máximo número de FPS.",
     balanced: "Mantiene buena visibilidad y estabilidad sin sacrificar demasiado rendimiento.",
-    quality: "Conserva más detalle visual para equipos con margen de rendimiento.",
+    quality: "Más distancia, sombras de entidades, más partículas y texturas suavizadas, para equipos con margen.",
   };
   el("#profile-info").textContent = copy[profile] ?? copy.balanced;
   localStorage.setItem("aureus.profile", profile);
-  const tuning: Record<string, [number, number, number]> = {
-    competitive: [8, 6, 240], memory_saver: [6, 5, 90], battery: [6, 5, 60],
-    max: [6, 5, 240], balanced: [10, 8, 144], quality: [16, 10, 120], custom: [12, 8, 144],
-  };
-  const [renderDistance, simulationDistance, targetFps] = tuning[profile] ?? tuning.balanced;
-  void invoke("sync_client_config", { instanceId: selectedInstanceId, profile: profile.toUpperCase(), renderDistance, simulationDistance, targetFps });
+  if (!apply) return;
+  // Los valores de cada perfil viven en el launcher (profile_settings) y en el
+  // mod (OptimizationProfile); aquí solo se manda cuál se eligió.
+  void invoke("sync_client_config", { instanceId: selectedInstanceId, profile }).catch(error =>
+    showNotice(`No se pudo aplicar el perfil: ${String(error)}`, "error"));
+  if (profile === "memory_saver") setMemorySlider(3072);
   if (!selectedInstanceId.startsWith("server-")) void invoke("apply_profile_content_policy", { instanceId: selectedInstanceId, profile }).catch(error =>
     showNotice(`No se pudo ajustar el contenido del perfil: ${String(error)}`, "error"));
   if (activeInstance) {
     activeInstance.profile = profile.toUpperCase();
+    if (profile === "memory_saver") activeInstance.memoryMb = 3072;
     void invoke("upsert_managed_instance", { instance: activeInstance }).catch(error =>
       showNotice(`No se pudo guardar el perfil de la instancia: ${String(error)}`, "error"));
   }
@@ -2106,13 +2110,13 @@ window.addEventListener("DOMContentLoaded", async () => {
     localStorage.setItem("aureus.requestedPreset", requestedPreset);
   }
   const storedProfile = localStorage.getItem("aureus.profile");
-  profile.value = storedProfile === "memory_saver" ? "custom" : (storedProfile ?? "custom");
+  profile.value = storedProfile ?? "custom";
   updateProfile(profile.value);
-  profile.addEventListener("change", event => updateProfile((event.target as HTMLSelectElement).value));
+  profile.addEventListener("change", event => updateProfile((event.target as HTMLSelectElement).value, true));
 
   const memory = el<HTMLInputElement>("#memory");
   const storedMemory = localStorage.getItem("aureus.memory");
-  memory.value = storedMemory === "3" ? "5" : (storedMemory ?? "5");
+  memory.value = storedMemory ?? "5";
   el<HTMLOutputElement>("#memory-value").value = `${memory.value} GB`;
   memory.addEventListener("input", event => {
     const value = (event.target as HTMLInputElement).value;
