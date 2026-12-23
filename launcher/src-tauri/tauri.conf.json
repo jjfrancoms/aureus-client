@@ -23,7 +23,7 @@
     ],
     "security": {
       "freezePrototype": true,
-      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com https://api.modrinth.com https://meta.fabricmc.net https://piston-meta.mojang.com https://resources.download.minecraft.net https://libraries.minecraft.net https://api.adoptium.net https://cdn.modrinth.com"
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost blob: data:; media-src 'self' asset: http://asset.localhost blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com https://api.modrinth.com https://meta.fabricmc.net https://piston-meta.mojang.com https://resources.download.minecraft.net https://libraries.minecraft.net https://api.adoptium.net https://cdn.modrinth.com"
     }
   },
   "bundle": {

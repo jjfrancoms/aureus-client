@@ -24,7 +24,13 @@ type ServerConfig = {
 type ModVersion = { id: string; versionNumber: string; versionType: string; datePublished: string };
 type ModrinthHit = { project_id: string; slug: string; title: string; description: string; downloads: number };
 type Upload = { path: string; contentBase64: string; size: number };
-type Hooks = { notice: (message: string, tone?: "neutral" | "success" | "error") => void; toast: (message: string, tone?: "success" | "error") => void; openView: (view: "owner" | "settings") => void };
+type Hooks = {
+  notice: (message: string, tone?: "neutral" | "success" | "error") => void;
+  toast: (message: string, tone?: "success" | "error") => void;
+  openView: (view: "owner" | "settings") => void;
+  // Logo y fondo que ya ven los jugadores (data: URL), para la vista previa.
+  publishedBranding: () => { logo: string | null; background: string | null };
+};
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const GITHUB_TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new";
@@ -105,6 +111,36 @@ function filePicker(accept: string, multiple: boolean, onfiles: (files: File[]) 
   const picker = h("input", { type: "file", accept, multiple, hidden: true }) as HTMLInputElement;
   picker.addEventListener("change", () => { onfiles([...(picker.files ?? [])]); picker.value = ""; });
   return h("span", {}, picker, button(label, kind, () => picker.click()));
+}
+
+const MEDIA_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", mp4: "video/mp4", webm: "video/webm" };
+
+// Lo que se ve en «Vista previa»: el archivo recién elegido o, si no cambió,
+// el que ya está publicado.
+function brandingPreview(key: "logo" | "background"): string | null {
+  const path = network?.branding?.[key];
+  if (!path) return null;
+  const upload = uploads.get(path);
+  if (upload) {
+    const type = MEDIA_TYPES[path.split(".").pop()?.toLowerCase() ?? ""];
+    return type ? `data:${type};base64,${upload.contentBase64}` : null;
+  }
+  if (path !== original?.network.branding?.[key]) return null;
+  return hooks.publishedBranding()[key];
+}
+
+function showPreview(title: string, src: string) {
+  const media = src.startsWith("data:video/")
+    ? h("video", { src, autoplay: true, loop: true, muted: true, playsInline: true, controls: true })
+    : h("img", { src, alt: title });
+  const dialog = h("dialog", { class: "launch-confirmation owner-preview" },
+    h("form", { method: "dialog" },
+      kicker("VISTA PREVIA"), h("h2", { text: title }),
+      h("div", { class: "owner-preview-media" }, media),
+      h("div", { class: "confirmation-actions" }, h("button", { class: "secondary", text: "Cerrar", value: "close" })))) as HTMLDialogElement;
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 function openGitHub(url: string | null | undefined) {
@@ -273,13 +309,30 @@ function render() {
   }, net.branding?.[key] ? "Cambiar" : "Subir");
   const color = h("input", { type: "color", value: net.branding.accent ?? "#f5b942", class: "owner-color" }) as HTMLInputElement;
   color.addEventListener("input", () => { net.branding!.accent = color.value; render(); });
+  // Logo y fondo: nombre arriba con sus botones y el archivo debajo. Los
+  // formatos aceptados quedan en la ayuda del botón para no recargar la tarjeta.
+  const mediaRow = (key: "logo" | "background", label: string, help: string) => {
+    const picker = imagePicker(key);
+    picker.title = help;
+    const preview = brandingPreview(key);
+    return h("div", { class: "owner-media-row" },
+      h("div", { class: "owner-media-head" }, h("label", { text: label }),
+        h("div", { class: "owner-media-actions" },
+          net.branding?.[key] ? button("Vista previa", "secondary", () => preview && showPreview(label, preview), {
+            disabled: !preview,
+            title: preview ? "" : "Publica los cambios para ver esta imagen aquí",
+          }) : null,
+          picker)),
+      h("small", { class: "owner-file-name", text: brandingInfo(key) }));
+  };
   const red = h("article", { class: "panel owner-section" }, titleBlock("RED", "Nombre y apariencia"),
-    h("div", { class: "owner-grid" },
-      field("Nombre de la red", input(net.name ?? "", value => { net.name = value; refreshPending(); }, { maxLength: 48 })),
-      field("Color", h("div", { class: "owner-inline" }, color, h("span", { text: net.branding.accent ?? "Sin color" })))),
-    h("div", { class: "owner-grid" },
-      field("Logo", h("div", { class: "owner-inline" }, h("span", { class: "owner-file-name", text: brandingInfo("logo") }), imagePicker("logo")), "PNG, JPG o WebP, hasta 2 MB"),
-      field("Fondo de Inicio", h("div", { class: "owner-inline" }, h("span", { class: "owner-file-name", text: brandingInfo("background") }), imagePicker("background")), "PNG, JPG, WebP o GIF hasta 2 MB; MP4 o WebM hasta 10 MB. Se usa si el jugador no puso su propia portada")));
+    h("div", { class: "owner-red" },
+      h("div", { class: "owner-red-fields" },
+        field("Nombre de la red", input(net.name ?? "", value => { net.name = value; refreshPending(); }, { maxLength: 48 })),
+        field("Color", h("div", { class: "owner-inline" }, color, h("span", { text: net.branding.accent ?? "Sin color" })))),
+      h("div", { class: "owner-red-media" },
+        mediaRow("logo", "Logo", "PNG, JPG o WebP, hasta 2 MB"),
+        mediaRow("background", "Fondo de Inicio", "PNG, JPG, WebP o GIF hasta 2 MB; MP4 o WebM hasta 10 MB. Se usa si el jugador no puso su propia portada"))));
 
   const serverList = h("div", { class: "content-list owner-list" });
   for (const [id, server] of servers) {

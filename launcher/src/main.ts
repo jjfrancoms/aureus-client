@@ -1740,7 +1740,12 @@ window.addEventListener("DOMContentLoaded", async () => {
   el("#menu-exit").addEventListener("click", () => { void exit(0); });
   all(".install-action").forEach(button => button.addEventListener("click", installMod));
   all(".play-action").forEach(button => button.addEventListener("click", () => void playFromHome()));
-  void setupOwner({ notice: showNotice, toast: showToast, openView: view => switchView(view) }).catch(error => console.error("owner", error));
+  void setupOwner({
+    notice: showNotice,
+    toast: showToast,
+    openView: view => switchView(view),
+    publishedBranding: () => ({ logo: network?.logo ?? null, background: network?.background ?? null }),
+  }).catch(error => console.error("owner", error));
   all<HTMLElement>("[data-open-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.openView as ViewName)));
   localStorage.removeItem("aureus.sidebarCollapsed");
 
