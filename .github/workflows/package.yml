@@ -91,6 +91,9 @@ jobs:
 
             Installers are not yet signed with an operating-system code signing certificate, so Windows SmartScreen or macOS Gatekeeper may warn on install. Automatic updates are signed with the Tauri updater key and verified before installation. Builds are produced from the public tagged source by this repository's GitHub Actions workflow.
           releaseDraft: true
+          # Si el actualizador no sabe cómo se instaló Aureus, usa el instalador
+          # normal (setup.exe) y no el de Windows Installer (.msi).
+          updaterJsonPreferNsis: true
           prerelease: false
           args: ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
