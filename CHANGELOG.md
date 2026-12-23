@@ -3,6 +3,7 @@
 ## Sin publicar
 
 - Prepara la firma de los instaladores de Windows con SignPath Foundation. Queda apagada hasta que se configure SignPath en el repositorio; mientras tanto las releases salen igual que antes.
+- Las notas de cada release mencionan la firma de SignPath Foundation, como pide SignPath para la página de descargas.
 
 ## 0.4.5
 
