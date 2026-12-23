@@ -1603,7 +1603,7 @@ function setupRailMenus() {
       }
     });
   });
-  el("#menu-logout").addEventListener("click", () => el<HTMLButtonElement>("#logout-account").click());
+  el("#menu-logout").addEventListener("click", () => void logoutAccount());
   document.addEventListener("click", event => {
     if (!menus.some(({ menu }) => menu.contains(event.target as Node))) close();
   });
@@ -1693,8 +1693,9 @@ function showAccountHead(session: MinecraftSession) {
 
 function applyMinecraftSession(session: MinecraftSession) {
   minecraftSession = session;
-  // Con sesión activa este botón vuelve a iniciar sesión, por ejemplo si caducó.
-  all<HTMLButtonElement>(".login-action").forEach(button => setButtonLabel(button, "Volver a iniciar sesión"));
+  // Con la sesión al día no hace falta ningún botón aquí: «Reconectar» solo
+  // aparece si la sesión caduca (lo decide refreshAccounts).
+  setAccountAction(null);
   el(".account strong").textContent = session.username;
   el(".account small").textContent = "Minecraft Java";
   showAccountHead(session);
@@ -1703,14 +1704,27 @@ function applyMinecraftSession(session: MinecraftSession) {
   el("#menu-logout").hidden = false;
   el("#menu-login-label").textContent = "Añadir cuenta";
   el("#account-name").textContent = session.username;
-  el("#account-status-copy").textContent = "Cuenta con Minecraft Java verificada correctamente.";
-  el("#microsoft-state").textContent = "Conectado";
-  el("#license-state").textContent = "Minecraft Java verificado";
+  setAccountStatus("Microsoft conectado · Minecraft Java verificado");
+}
+
+// Botón de la tarjeta de cuenta: «Iniciar con Microsoft» sin sesión,
+// «Reconectar» si caducó y nada cuando todo está bien.
+function setAccountAction(label: string | null) {
+  all<HTMLButtonElement>(".login-action").forEach(button => {
+    button.hidden = !label;
+    if (label) setButtonLabel(button, label);
+  });
+}
+
+function setAccountStatus(text: string, warning = false) {
+  const copy = el("#account-status-copy");
+  copy.textContent = text;
+  copy.classList.toggle("account-warning", warning);
 }
 
 function clearMinecraftSession() {
   minecraftSession = null;
-  all<HTMLButtonElement>(".login-action").forEach(button => setButtonLabel(button, "Iniciar con Microsoft"));
+  setAccountAction("Iniciar con Microsoft");
   el(".account strong").textContent = "Sin sesión";
   el(".account small").textContent = "Cuenta Microsoft";
   accountAvatarNodes().forEach(node => paintAvatar(node, "?", null));
@@ -1724,9 +1738,18 @@ function clearMinecraftSession() {
   el("#menu-logout").hidden = true;
   el("#menu-login-label").textContent = "Iniciar sesión";
   el("#account-name").textContent = "Sin sesión iniciada";
-  el("#account-status-copy").textContent = "Conecta la cuenta que compró Minecraft Java. Aureus nunca recibe ni guarda tu contraseña.";
-  el("#microsoft-state").textContent = "No conectado";
-  el("#license-state").textContent = "Sin verificar";
+  setAccountStatus("Conecta la cuenta que compró Minecraft Java. Aureus nunca recibe ni guarda tu contraseña.");
+}
+
+// Deja la cuenta guardada pero sin usar; está en el menú del avatar.
+async function logoutAccount() {
+  try {
+    showNotice(await invoke<string>("logout_minecraft_account"), "success");
+    clearMinecraftSession();
+    await refreshAccounts();
+  } catch (error) {
+    showNotice(String(error), "error");
+  }
 }
 
 async function useAccount(account: StoredAccount) {
@@ -1746,6 +1769,14 @@ async function refreshAccounts() {
   try {
     const accounts = await invoke<StoredAccount[]>("list_minecraft_accounts");
     const others = accounts.filter(account => !account.active);
+    const active = accounts.find(account => account.active);
+    if (active && !active.ready) {
+      setAccountAction("Reconectar");
+      setAccountStatus("La sesión caducó: reconéctate para poder jugar.", true);
+    } else if (active && minecraftSession) {
+      setAccountAction(null);
+      setAccountStatus("Microsoft conectado · Minecraft Java verificado");
+    }
     quick.hidden = others.length === 0;
     quick.replaceChildren(...others.slice(0, 4).map(account => {
       const button = document.createElement("button");
@@ -1762,10 +1793,16 @@ async function refreshAccounts() {
     list.replaceChildren(...accounts.map(account => {
       const row = document.createElement("div"); row.className = "content-entry";
       const name = document.createElement("strong"); name.textContent = account.username;
-      const state = document.createElement("small"); state.textContent = account.active ? "ACTIVA" : account.ready ? "LISTA" : "INICIA SESIÓN";
+      const state = document.createElement("small");
+      state.textContent = account.active ? "EN USO" : account.ready ? "LISTA" : "INICIA SESIÓN";
+      if (account.active) state.className = "account-in-use";
       const actions = document.createElement("div"); actions.className = "account-actions";
-      const use = document.createElement("button"); use.className = "secondary"; use.textContent = account.active ? "Actual" : "Usar"; use.disabled = account.active;
-      use.addEventListener("click", async () => { use.disabled = true; await useAccount(account); });
+      // La cuenta en uso solo lleva la etiqueta; «Usar» es para las demás.
+      if (!account.active) {
+        const use = document.createElement("button"); use.className = "secondary"; use.textContent = "Usar";
+        use.addEventListener("click", async () => { use.disabled = true; await useAccount(account); });
+        actions.append(use);
+      }
       const remove = document.createElement("button"); remove.className = "secondary danger-action"; remove.textContent = "Quitar";
       remove.addEventListener("click", async () => {
         if (!window.confirm(`¿Quitar ${account.username} de este equipo? Se borrarán sus credenciales guardadas.`)) return;
@@ -1775,7 +1812,7 @@ async function refreshAccounts() {
         } catch (error) { showNotice(String(error), "error"); }
         await refreshAccounts();
       });
-      actions.append(use, remove);
+      actions.append(remove);
       row.append(name, state, actions); return row;
     }));
   } catch (error) { console.warn("No se pudieron leer las cuentas", error); }
@@ -1999,7 +2036,6 @@ window.addEventListener("DOMContentLoaded", async () => {
   el("#duplicate-instance").addEventListener("click", async () => { const name = window.prompt("Nombre de la copia", `Copia de ${selectedInstanceId}`)?.trim(); if (!name) return; const id = `${selectedMinecraftVersion}-${Date.now()}`; try { await invoke("duplicate_managed_instance", { sourceId:selectedInstanceId, newId:id, newName:name }); await refreshManagedInstances(id); selectedInstanceId = id; await invoke("select_managed_instance", { id }); showNotice("Instancia duplicada y seleccionada.", "success"); } catch (error) { showNotice(String(error), "error"); } });
   el("#import-instance").addEventListener("click", async () => { const archivePath = window.prompt("Ruta del archivo .aureuspack")?.trim(); if (!archivePath) return; const id = `${selectedMinecraftVersion}-import-${Date.now()}`; try { await invoke("import_instance", { archivePath, newId:id, version:selectedMinecraftVersion }); await refreshManagedInstances(id); selectedInstanceId = id; await invoke("select_managed_instance", { id }); showNotice("Paquete importado y aislado correctamente.", "success"); } catch (error) { showNotice(String(error), "error"); } });
   el("#delete-instance").addEventListener("click", async () => { if (!selectedInstanceId || !window.confirm(`¿Eliminar ${selectedInstanceId} y sus archivos?`)) return; try { await invoke("delete_managed_instance", { id:selectedInstanceId, deleteFiles:true }); await invoke("select_version", { version:selectedMinecraftVersion }); selectedInstanceId = selectedMinecraftVersion; await refreshManagedInstances(); showNotice("Instancia eliminada.", "success"); } catch (error) { showNotice(String(error), "error"); } });
-  el("#logout-account").addEventListener("click", async () => { try { showNotice(await invoke<string>("logout_minecraft_account"), "success"); clearMinecraftSession(); await refreshAccounts(); } catch (error) { showNotice(String(error), "error"); } });
   void refreshAccounts();
   void listen<LaunchProgress>("network-prefetch", event => {
     if (networkPrefetch && prefetchServerId) setInstallNote(prefetchServerId, `Preparando · ${event.payload.percent}%`);

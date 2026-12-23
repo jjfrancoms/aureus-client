@@ -1630,8 +1630,8 @@ svg.brand { fill: currentColor; stroke: none; }
 [data-view-panel="account"] .settings-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(280px, 400px);
-  grid-template-areas: "hero skin" "state skin" "saved skin" ". skin";
-  grid-template-rows: auto auto auto 1fr;
+  grid-template-areas: "hero skin" "saved skin" ". skin";
+  grid-template-rows: auto auto 1fr;
   column-gap: 24px;
   row-gap: 12px;
   align-items: start;
@@ -1640,7 +1640,9 @@ svg.brand { fill: currentColor; stroke: none; }
 [data-view-panel="account"] .account-hero { grid-area: hero; display: flex; align-items: center; gap: 16px; padding: 18px 22px; }
 [data-view-panel="account"] .account-hero > div:nth-child(2) { flex: 1; min-width: 0; }
 [data-view-panel="account"] .account-hero h3 { margin-top: 4px; }
-[data-view-panel="account"] .account-hero p { display: none; }
+[data-view-panel="account"] .account-hero p { display: block; margin: 4px 0 0; color: var(--ui-text-3); font-size: 12px; }
+[data-view-panel="account"] .account-hero p.account-warning { color: #f1b2ac; }
+#account-list .account-in-use { padding: 3px 8px; border: 1px solid var(--ui-line-strong); border-radius: 999px; color: var(--ui-text); font-size: 10px; letter-spacing: .08em; }
 [data-view-panel="account"] .large-avatar { width: 56px; height: 56px; display: grid; place-items: center; flex: none; font-size: 20px; font-weight: 700; color: var(--ui-text); }
 [data-view-panel="account"] .technical { grid-area: state; }
 [data-view-panel="account"] .technical .detail-list { margin-top: 14px; }
