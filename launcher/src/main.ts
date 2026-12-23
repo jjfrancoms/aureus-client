@@ -1800,6 +1800,10 @@ window.addEventListener("DOMContentLoaded", async () => {
     toast: showToast,
     openView: view => switchView(view),
     publishedBranding: () => ({ logo: network?.logo ?? null, background: network?.background ?? null }),
+    publishedServer: id => {
+      const server = network?.servers.find(item => item.id === id);
+      return { logo: server?.logo ?? null, background: server?.background ?? null };
+    },
     previewHome: startHomePreview,
   }).catch(error => console.error("owner", error));
   all<HTMLElement>("[data-open-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.openView as ViewName)));

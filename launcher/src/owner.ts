@@ -24,12 +24,14 @@ type ServerConfig = {
 type ModVersion = { id: string; versionNumber: string; versionType: string; datePublished: string };
 type ModrinthHit = { project_id: string; slug: string; title: string; description: string; downloads: number };
 type Upload = { path: string; contentBase64: string; size: number };
+type PingStatus = { online: boolean; latencyMs: number | null; version: string; playersOnline: number; playersMax: number; error: string | null };
 type Hooks = {
   notice: (message: string, tone?: "neutral" | "success" | "error") => void;
   toast: (message: string, tone?: "success" | "error") => void;
   openView: (view: "owner" | "settings") => void;
   // Logo y fondo que ya ven los jugadores (data: URL), para la vista previa.
   publishedBranding: () => { logo: string | null; background: string | null };
+  publishedServer: (id: string) => { logo: string | null; background: string | null };
   // Muestra el Inicio con la apariencia del borrador hasta que se sale.
   previewHome: (branding: HomeBranding, focus: "logo" | "background") => void;
 };
@@ -59,7 +61,7 @@ let servers = new Map<string, OwnerServerData & { isNew?: boolean }>();
 let deleted = new Set<string>();
 let uploads = new Map<string, Upload>();
 let removed = new Set<string>();
-let editing: { id: string; snapshot: string; isNew: boolean; uploads: Map<string, Upload>; removed: Set<string> } | null = null;
+let editing: { id: string; snapshot: string; isNew: boolean; uploads: Map<string, Upload>; removed: Set<string>; baseline?: string } | null = null;
 let loading = false;
 
 // Pequeño ayudante para crear nodos sin innerHTML: todo texto entra como texto.
@@ -130,6 +132,19 @@ function brandingPreview(key: "logo" | "background"): string | null {
   }
   if (path !== original?.network.branding?.[key]) return null;
   return hooks.publishedBranding()[key];
+}
+
+// Igual que brandingPreview, para el logo o el fondo de un servidor.
+function serverBrandingPreview(id: string, config: ServerConfig, key: "logo" | "background"): string | null {
+  const ref = config.branding?.[key];
+  if (!ref) return null;
+  const upload = uploads.get(`servers/${id}/${ref}`);
+  if (upload) {
+    const type = MEDIA_TYPES[String(ref).split(".").pop()?.toLowerCase() ?? ""];
+    return type ? `data:${type};base64,${upload.contentBase64}` : null;
+  }
+  if (ref !== original?.servers.find(item => item.id === id)?.config.branding?.[key]) return null;
+  return hooks.publishedServer(id)[key];
 }
 
 // Abre el Inicio tal como lo verán los jugadores con el borrador actual:
@@ -212,9 +227,13 @@ function resetDraft() {
 // «Personalizar portada» vive en index.html. En la vista de la red se coloca en
 // la columna derecha; en las demás vuelve encima del panel para no perderse.
 let coverCard: HTMLElement | null = null;
-function parkCover() {
+// La portada es de este equipo, no del servidor: en el editor se oculta para
+// no mezclarla con la apariencia que verán los jugadores.
+function parkCover(visible = true) {
   coverCard ??= document.querySelector<HTMLElement>(".owner-cover");
-  if (coverCard) el("#owner-root").before(coverCard);
+  if (!coverCard) return;
+  el("#owner-root").before(coverCard);
+  coverCard.hidden = !visible;
 }
 function setOwnerRoot(...children: Node[]) {
   parkCover();
@@ -360,6 +379,7 @@ function render() {
     button("Desconectar", "secondary", () => void disconnect()));
 
   coverCard ??= document.querySelector<HTMLElement>(".owner-cover");
+  if (coverCard) coverCard.hidden = false;
   // Dos columnas: a la izquierda lo que ven los jugadores (nombre, apariencia y
   // noticias); a la derecha servidores, portada de este equipo y la cuenta.
   const columns = h("div", { class: "owner-columns" },
@@ -470,25 +490,68 @@ function renderEditor() {
   config.memory ??= { recommendedMb: 6144, minimumMb: 4096 };
   config.modrinth ??= [];
   config.news ??= [];
+  // Base para el aviso de cambios, ya con los valores por defecto puestos.
+  editing.baseline ??= JSON.stringify(config);
   const id = editing.id;
   const unsaved = id === NEW_KEY;
   const root = el("#owner-root");
   const idInput = unsaved ? input("", () => undefined, { maxLength: 40, placeholder: "survival" }) as HTMLInputElement : null;
   const back = h("button", { class: "owner-back", type: "button", text: "← Tu red", onclick: () => closeEditor() });
   const heading = h("div", { class: "library-heading" },
-    h("div", {}, kicker("SERVIDOR"), h("h2", { text: config.name || "Servidor nuevo" }), h("p", { text: config.address || "Completa los datos y guarda" })),
-    h("div", { class: "actions owner-actions" }, button("Cancelar", "secondary", () => closeEditor()), button("Guardar", "primary", () => saveEditor(idInput))));
+    h("div", {}, kicker("SERVIDOR"), h("h2", { text: config.name || "Servidor nuevo" }), h("p", { text: config.address || "Completa los datos y guarda" })));
+
+  // Barra fija abajo: siempre a mano para guardar sin volver arriba, y avisa si
+  // hay cambios sin guardar.
+  const dirtyText = h("span", { class: "owner-editor-state" });
+  const editorBar = h("div", { class: "owner-editor-bar" }, dirtyText,
+    h("div", { class: "actions" }, button("Cancelar", "secondary", () => closeEditor()), button("Guardar", "primary", () => saveEditor(idInput))));
+  const snapshotUploads = editing.uploads;
+  const snapshotRemoved = editing.removed;
+  const refreshBar = () => {
+    if (!editing) return;
+    const filesChanged = uploads.size !== snapshotUploads.size || removed.size !== snapshotRemoved.size
+      || [...uploads].some(([path, upload]) => snapshotUploads.get(path) !== upload)
+      || [...removed].some(path => !snapshotRemoved.has(path));
+    const dirty = unsaved || filesChanged || JSON.stringify(config) !== editing.baseline;
+    dirtyText.textContent = unsaved ? "Servidor nuevo · sin guardar" : dirty ? "Cambios sin guardar" : "Sin cambios";
+    editorBar.classList.toggle("dirty", dirty);
+  };
+
+  // Probar conexión usa el mismo ping que la pestaña Servidores.
+  const pingState = h("small", { class: "owner-ping" });
+  const ping = button("Probar conexión", "secondary", async () => {
+    const address = config.address.trim();
+    pingState.dataset.state = "";
+    if (!address) { pingState.textContent = "Escribe primero la dirección."; return; }
+    ping.disabled = true;
+    pingState.textContent = "Probando…";
+    try {
+      const result = await invoke<PingStatus>("ping_server", { address });
+      if (result.online) {
+        pingState.dataset.state = "good";
+        pingState.textContent = `En línea · ${result.version} · ${result.playersOnline}/${result.playersMax} jugadores${result.latencyMs !== null ? ` · ${result.latencyMs} ms` : ""}`;
+      } else {
+        pingState.dataset.state = "bad";
+        const aternos = /^aternos\.me(:\d+)?$/i.test(address) ? " En Aternos la dirección completa es tunombre.aternos.me." : "";
+        pingState.textContent = `Sin respuesta. Revisa la dirección y que el servidor esté encendido.${aternos}`;
+      }
+    } catch (error) {
+      pingState.dataset.state = "bad";
+      pingState.textContent = String(error);
+    } finally { ping.disabled = false; }
+  });
 
   const general = h("article", { class: "panel owner-section" }, titleBlock("GENERAL", "Datos del servidor"),
     h("div", { class: "owner-grid" },
-      field("Nombre", input(config.name, value => { config.name = value; }, { maxLength: 48 })),
+      field("Nombre", input(config.name, value => { config.name = value; drawCard(); }, { maxLength: 48 })),
       field("Identificador", idInput ?? h("input", { value: id, disabled: true }), unsaved ? "Minúsculas, números y guiones. No se puede cambiar después de publicar" : "No se puede cambiar después de publicar")),
+    h("div", { class: "library-select" }, h("label", { text: "Dirección" }),
+      h("div", { class: "owner-address" }, input(config.address, value => { config.address = value.trim(); pingState.textContent = ""; drawCard(); }, { maxLength: 260, placeholder: "play.miservidor.net" }), ping),
+      pingState),
     h("div", { class: "owner-grid" },
-      field("Dirección", input(config.address, value => { config.address = value.trim(); }, { maxLength: 260, placeholder: "play.miservidor.net" })),
-      field("Versión de Minecraft", input(config.minecraft, value => { config.minecraft = value.trim(); }, { maxLength: 32 }))),
-    h("div", { class: "owner-grid" },
-      field("Fabric Loader", input(config.loader.version, value => { config.loader.version = value.trim(); }, { maxLength: 32 })),
-      field("Descripción", input(config.description ?? "", value => { config.description = value; }, { maxLength: 240 }))));
+      field("Versión de Minecraft", input(config.minecraft, value => { config.minecraft = value.trim(); drawCard(); }, { maxLength: 32 })),
+      field("Fabric Loader", input(config.loader.version, value => { config.loader.version = value.trim(); }, { maxLength: 32 }))),
+    field("Descripción", input(config.description ?? "", value => { config.description = value; drawCard(); }, { maxLength: 240 })));
 
   const gb = (mb: number) => String(Math.round(mb / 1024));
   const memory = h("article", { class: "panel owner-section" }, titleBlock("MEMORIA", "RAM para tu modpack"),
@@ -536,11 +599,11 @@ function renderEditor() {
     } catch (error) { results.replaceChildren(h("p", { class: "muted-copy", text: String(error) })); }
   };
   search.addEventListener("keydown", event => { if (event.key === "Enter") void doSearch(); });
-  const mods = h("article", { class: "panel owner-section" }, titleBlock("MODS DE MODRINTH", `${(config.modrinth ?? []).length} mods`),
+  const mods = h("article", { class: "panel owner-section" }, titleBlock("MODS DE MODRINTH", `${(config.modrinth ?? []).length} mod${(config.modrinth ?? []).length === 1 ? "" : "s"}`),
     h("div", { class: "content-search" }, search, button("Buscar", "secondary", () => void doSearch())), results, modList,
     h("div", { class: "essential-settings owner-toggles" },
       h("label", {}, h("span", {}, h("strong", { text: "Incluir el mod de Aureus" }), h("small", { text: "HUD y optimización para 1.21.11" })), checkbox(config.includeAureusMod !== false, value => { config.includeAureusMod = value; })),
-      h("label", {}, h("span", {}, h("strong", { text: "Solo mis mods" }), h("small", { text: "Los .jar que el jugador añada se apartan a mods-desactivados; nunca se borran" })), checkbox(config.exclusiveMods !== false, value => { config.exclusiveMods = value; }))));
+      h("label", {}, h("span", {}, h("strong", { text: "Bloquear mods del jugador" }), h("small", { text: "Solo se cargan los mods de esta lista. Si el jugador añade los suyos, se apartan a la carpeta mods-desactivados; nunca se borran" })), checkbox(config.exclusiveMods !== false, value => { config.exclusiveMods = value; }))));
 
   const files = h("article", { class: "panel owner-section" }, titleBlock("ARCHIVOS PROPIOS", "Configs, resourcepacks y shaders"));
   const target = h("select", {}, ...MANAGED_TARGETS.map(([value, label]) => h("option", { value, text: label }))) as HTMLSelectElement;
@@ -557,6 +620,7 @@ function renderEditor() {
         drawFiles();
       })))));
     if (!rows.length) fileRows.append(h("p", { class: "muted-copy", text: "Sin archivos propios." }));
+    refreshBar();
   };
   drawFiles();
   files.append(h("div", { class: "content-search" }, target, filePicker("", true, async picked => {
@@ -569,22 +633,69 @@ function renderEditor() {
   }, "Subir archivos", "primary")), fileRows,
   h("p", { class: "muted-copy", text: "Se publican en tu repositorio público: sube solo mods o archivos que puedas compartir. Los demás mods añádelos desde Modrinth." }));
 
-  const color = h("input", { type: "color", value: config.branding.accent ?? "#3fb68b", class: "owner-color" }) as HTMLInputElement;
-  color.addEventListener("input", () => { config.branding!.accent = color.value; });
-  const imageField = (key: "logo" | "background", label: string) => {
-    const name = h("span", { class: "owner-file-name", text: config.branding?.[key] ? String(config.branding[key]).split("/").pop()! : "Sin imagen" });
-    return field(label, h("div", { class: "owner-inline" }, name, filePicker("image/png,image/jpeg,image/webp", false, async picked => {
+  // Vista de la tarjeta tal como sale en Inicio: se actualiza con cada cambio.
+  const card = h("article", { class: "network-server owner-server-card" });
+  const drawCard = () => {
+    const accent = config.branding?.accent;
+    if (accent) card.style.setProperty("--server-accent", accent); else card.style.removeProperty("--server-accent");
+    const logo = serverBrandingPreview(id, config, "logo");
+    const icon = h("div", { class: "network-server-icon" }, logo ? h("img", { src: logo, alt: "" }) : (config.name || "?").slice(0, 1).toUpperCase());
+    card.replaceChildren(icon,
+      h("div", { class: "network-server-copy" },
+        h("strong", { text: config.name || "Nombre del servidor" }),
+        h("small", { text: `${config.address || "play.miservidor.net"} · Minecraft ${config.minecraft || "?"}` }),
+        config.description ? h("p", { text: config.description }) : null,
+        h("small", { class: "network-server-state", text: "En línea · 12/100 jugadores" })),
+      h("button", { class: "primary", type: "button", text: "Jugar", tabIndex: -1 }));
+  };
+  const color = h("input", { type: "color", value: config.branding.accent ?? network?.branding?.accent ?? "#3fb68b", class: "owner-color" }) as HTMLInputElement;
+  const colorText = h("span", { text: config.branding.accent ?? "El de tu red" });
+  color.addEventListener("input", () => { config.branding!.accent = color.value; colorText.textContent = color.value; drawCard(); });
+  const backgroundThumb = h("div", { class: "owner-thumb" });
+  const drawThumb = () => {
+    const background = serverBrandingPreview(id, config, "background");
+    backgroundThumb.replaceChildren(...(background ? [h("img", { src: background, alt: "" })] : []));
+    backgroundThumb.hidden = !background;
+  };
+  const mediaRow = (key: "logo" | "background", label: string, help: string) => {
+    const name = h("small", { class: "owner-file-name", text: config.branding?.[key] ? String(config.branding[key]).split("/").pop()! : "Sin imagen" });
+    const preview = button("Vista previa", "secondary", () => {
+      const target = key === "logo" ? card : backgroundThumb;
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.remove("owner-spot");
+      void target.offsetWidth;
+      target.classList.add("owner-spot");
+    }, { title: key === "logo" ? "Ver cómo queda en la tarjeta del servidor" : "Ver el fondo elegido" });
+    preview.hidden = !config.branding?.[key];
+    const picker = filePicker("image/png,image/jpeg,image/webp", false, async picked => {
       const file = picked[0]; if (!file) return;
+      if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return hooks.notice("Usa una imagen PNG, JPG o WebP.", "error");
       if (file.size > 2 * 1024 * 1024) return hooks.notice("La imagen supera 2 MB.", "error");
       const fileName = safeFileName(file.name);
       const path = `servers/${id}/branding/${fileName}`;
       uploads.set(path, { path, contentBase64: await readBase64(file), size: file.size });
       config.branding![key] = `branding/${fileName}`;
       name.textContent = fileName;
-    }, "Elegir")));
+      preview.hidden = false;
+      pickerButton.textContent = "Cambiar";
+      drawCard(); drawThumb(); refreshBar();
+    }, config.branding?.[key] ? "Cambiar" : "Subir");
+    picker.title = help;
+    const pickerButton = picker.querySelector("button")!;
+    return h("div", { class: "owner-media-row" },
+      h("div", { class: "owner-media-head" }, h("label", { text: label }), h("div", { class: "owner-media-actions" }, preview, picker)),
+      name);
   };
   const look = h("article", { class: "panel owner-section" }, titleBlock("APARIENCIA", "Color, logo y fondo del servidor"),
-    h("div", { class: "owner-grid owner-grid-3" }, field("Color", h("div", { class: "owner-inline" }, color)), imageField("logo", "Logo"), imageField("background", "Fondo")));
+    h("div", { class: "owner-red" },
+      h("div", { class: "owner-red-fields" },
+        field("Color", h("div", { class: "owner-inline" }, color, colorText), "Borde de la tarjeta y estado del servidor"),
+        mediaRow("logo", "Logo", "PNG, JPG o WebP, hasta 2 MB. Mejor cuadrado"),
+        mediaRow("background", "Fondo", "PNG, JPG o WebP, hasta 2 MB")),
+      h("div", { class: "owner-red-media" },
+        h("div", { class: "library-select" }, h("label", { text: "Así lo verán en Inicio" }), card),
+        backgroundThumb)));
+  drawCard(); drawThumb();
 
   const newsCard = h("article", { class: "panel owner-section" },
     h("div", { class: "panel-title" }, titleBlock("NOTICIAS", "Noticias del servidor"), button("Añadir noticia", "secondary", () => { config.news = [{ title: "Nueva noticia", body: "", date: new Date().toISOString().slice(0, 10) }, ...(config.news ?? [])].slice(0, 20); renderEditor(); })),
@@ -602,8 +713,17 @@ function renderEditor() {
       render();
     }));
 
-  parkCover();
-  root.replaceChildren(back, heading, general, memory, mods, files, look, newsCard, ...(unsaved ? [] : [danger]));
+  // Dos columnas: datos técnicos a la izquierda; lo que ven los jugadores y los
+  // archivos a la derecha. La zona de peligro queda al final, aparte.
+  const columns = h("div", { class: "owner-columns owner-editor-columns" },
+    h("div", { class: "owner-column" }, general, memory, mods),
+    h("div", { class: "owner-column" }, look, newsCard, files));
+  const editor = h("div", { class: "owner-editor" }, back, heading, columns, ...(unsaved ? [] : [danger]), editorBar);
+  // Los campos cambian config directamente; tras cada edición se recalcula el aviso.
+  for (const type of ["input", "change", "click"]) editor.addEventListener(type, () => setTimeout(refreshBar));
+  refreshBar();
+  parkCover(false);
+  root.replaceChildren(editor);
 }
 
 // ── Publicar ───────────────────────────────────────────────────────────────
