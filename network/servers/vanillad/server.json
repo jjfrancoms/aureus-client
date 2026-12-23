@@ -1,0 +1,44 @@
+{
+  "address": "Vanilland2.aternos.me",
+  "branding": {
+    "accent": null,
+    "background": null,
+    "logo": null
+  },
+  "description": "server de prueba",
+  "exclusiveMods": true,
+  "includeAureusMod": true,
+  "loader": {
+    "type": "fabric",
+    "version": "0.20.1"
+  },
+  "memory": {
+    "minimumMb": 4096,
+    "recommendedMb": 6144
+  },
+  "minecraft": "1.21.11",
+  "modrinth": [
+    {
+      "project": "fabric-api",
+      "version": "0.141.7+1.21.11"
+    },
+    {
+      "project": "artifacts",
+      "version": "14.0.3"
+    },
+    {
+      "project": "cloth-config",
+      "version": "21.11.169+fabric"
+    },
+    {
+      "project": "trinkets-updated",
+      "version": "3.11.0-beta.2+1.21.11"
+    },
+    {
+      "project": "cardinal-components-api",
+      "version": "7.3.2"
+    }
+  ],
+  "name": "Vanilland2",
+  "news": []
+}
