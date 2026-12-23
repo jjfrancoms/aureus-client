@@ -87,6 +87,8 @@ jobs:
           releaseBody: |
             Descarga gratuita de Aureus para Windows, macOS (Intel y Apple Silicon) y Linux. Incluye actualización automática firmada. Las instrucciones de instalación están en el README.
 
+            **Code signing (Windows):** Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Signing has been requested and is not active yet, so installers may still be unsigned. See the [code signing policy](https://github.com/jjfrancoms/aureus-client/blob/main/CODE_SIGNING_POLICY.md).
+
             Installers are not yet signed with an operating-system code signing certificate, so Windows SmartScreen or macOS Gatekeeper may warn on install. Automatic updates are signed with the Tauri updater key and verified before installation. Builds are produced from the public tagged source by this repository's GitHub Actions workflow.
           releaseDraft: true
           prerelease: false
