@@ -757,6 +757,126 @@ pub async fn owner_mod_versions(
     Ok(list)
 }
 
+fn public_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(concat!("Aureus-Launcher/", env!("CARGO_PKG_VERSION")))
+        .https_only(true)
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn valid_project(project: &str) -> bool {
+    !project.is_empty()
+        && project.len() <= 64
+        && project
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+fn valid_game_version(version: &str) -> bool {
+    !version.is_empty()
+        && version.len() <= 32
+        && version
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoaderVersion {
+    version: String,
+    stable: bool,
+}
+
+/// Versiones de Fabric Loader que existen para una versión de Minecraft, de la
+/// más nueva a la más vieja, para elegirla de una lista en el editor.
+#[tauri::command]
+pub async fn owner_loader_versions(minecraft: String) -> Result<Vec<LoaderVersion>, String> {
+    let minecraft = minecraft.trim();
+    if !valid_game_version(minecraft) {
+        return Err("Versión de Minecraft no válida".into());
+    }
+    let list: Vec<Value> = public_client()?
+        .get(format!(
+            "https://meta.fabricmc.net/v2/versions/loader/{minecraft}"
+        ))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(loader_versions(&list))
+}
+
+fn loader_versions(list: &[Value]) -> Vec<LoaderVersion> {
+    list.iter()
+        .filter_map(|item| {
+            Some(LoaderVersion {
+                version: item["loader"]["version"].as_str()?.to_string(),
+                stable: item["loader"]["stable"].as_bool().unwrap_or(false),
+            })
+        })
+        .take(40)
+        .collect()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModProject {
+    slug: String,
+    title: String,
+    icon_url: Option<String>,
+}
+
+/// Nombre e icono de los mods de la lista, que en la configuración solo se
+/// guardan por su identificador.
+#[tauri::command]
+pub async fn owner_mod_projects(projects: Vec<String>) -> Result<Vec<ModProject>, String> {
+    let projects: Vec<&str> = projects
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| valid_project(p))
+        .take(100)
+        .collect();
+    if projects.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = serde_json::to_string(&projects).map_err(|e| e.to_string())?;
+    let list: Vec<Value> = public_client()?
+        .get("https://api.modrinth.com/v2/projects")
+        .query(&[("ids", ids)])
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(mod_projects(&list))
+}
+
+fn mod_projects(list: &[Value]) -> Vec<ModProject> {
+    list.iter()
+        .filter_map(|item| {
+            Some(ModProject {
+                slug: item["slug"].as_str()?.to_string(),
+                title: item["title"].as_str()?.to_string(),
+                // Solo iconos del CDN de Modrinth, que es lo que permite la CSP.
+                icon_url: item["icon_url"]
+                    .as_str()
+                    .filter(|url| url.starts_with("https://cdn.modrinth.com/"))
+                    .map(str::to_string),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -832,5 +952,24 @@ mod tests {
             content_base64: "A".repeat(4 * 1024 * 1024),
         }];
         assert!(validate_request(&big).is_err());
+    }
+
+    #[test]
+    fn loader_and_project_lists_are_read() {
+        let loaders = loader_versions(&[
+            json!({ "loader": { "version": "0.19.3", "stable": true } }),
+            json!({ "loader": { "version": "0.19.4-beta", "stable": false } }),
+            json!({ "nothing": true }),
+        ]);
+        assert_eq!(loaders.len(), 2);
+        assert!(loaders[0].stable && !loaders[1].stable);
+        let projects = mod_projects(&[
+            json!({ "slug": "sodium", "title": "Sodium", "icon_url": "https://cdn.modrinth.com/data/a/icon.png" }),
+            json!({ "slug": "x", "title": "X", "icon_url": "http://evil.example/icon.png" }),
+        ]);
+        assert_eq!(projects[0].icon_url.as_deref(), Some("https://cdn.modrinth.com/data/a/icon.png"));
+        assert!(projects[1].icon_url.is_none());
+        assert!(valid_game_version("1.21.11") && !valid_game_version("1.21/../x"));
+        assert!(valid_project("fabric-api") && !valid_project("a b"));
     }
 }

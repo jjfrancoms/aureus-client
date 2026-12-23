@@ -2289,6 +2289,8 @@ pub fn run() {
             owner::owner_publish,
             owner::owner_publish_status,
             owner::owner_mod_versions,
+            owner::owner_loader_versions,
+            owner::owner_mod_projects,
             sync_network_server
         ])
         .run(tauri::generate_context!())

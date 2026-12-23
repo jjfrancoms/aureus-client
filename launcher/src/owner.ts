@@ -22,7 +22,10 @@ type ServerConfig = {
   [key: string]: unknown;
 };
 type ModVersion = { id: string; versionNumber: string; versionType: string; datePublished: string };
-type ModrinthHit = { project_id: string; slug: string; title: string; description: string; downloads: number };
+type ModrinthHit = { project_id: string; slug: string; title: string; description: string; downloads: number; icon_url?: string | null };
+type LoaderVersion = { version: string; stable: boolean };
+type ModProject = { slug: string; title: string; iconUrl: string | null };
+type GameVersion = { id: string; versionType: string };
 type Upload = { path: string; contentBase64: string; size: number };
 type PingStatus = { online: boolean; latencyMs: number | null; version: string; playersOnline: number; playersMax: number; error: string | null };
 type Hooks = {
@@ -43,15 +46,17 @@ const SERVER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 // Clave temporal de un servidor nuevo sin guardar: no es un identificador válido, nunca se publica.
 const NEW_KEY = "_nuevo";
 const isBranding = (path: string) => path.startsWith("branding/") || /^servers\/[^/]+\/branding\//.test(path);
-const MANAGED_TARGETS: [string, string][] = [
-  ["files/mods", "Siempre igual · mods"],
-  ["files/config", "Siempre igual · config"],
-  ["files/resourcepacks", "Siempre igual · resourcepacks"],
-  ["files/shaderpacks", "Siempre igual · shaderpacks"],
-  ["defaults/config", "Solo la primera vez · config"],
-  ["defaults/resourcepacks", "Solo la primera vez · resourcepacks"],
-  ["defaults/shaderpacks", "Solo la primera vez · shaderpacks"],
+// Archivos propios: "files/" se mantiene siempre igual que lo publicado;
+// "defaults/" se copia una vez y luego respeta los cambios del jugador.
+const FILE_GROUPS: { prefix: string; label: string; help: string; folders: string[] }[] = [
+  { prefix: "files", label: "Siempre igual", help: "Se instala tal cual y se repone si el jugador lo cambia o lo borra.", folders: ["mods", "config", "resourcepacks", "shaderpacks"] },
+  { prefix: "defaults", label: "Solo la primera vez", help: "Se copia si el jugador no lo tiene; después respeta sus cambios.", folders: ["config", "resourcepacks", "shaderpacks"] },
 ];
+
+// Nombre e icono de cada mod de Modrinth, para no mostrar solo su identificador.
+const modInfo = new Map<string, { title: string; iconUrl: string | null }>();
+const modInfoAsked = new Set<string>();
+let gameVersions: GameVersion[] | null = null;
 
 let hooks: Hooks;
 let status: OwnerStatus = { connected: false, login: null, repository: null, error: null };
@@ -106,6 +111,13 @@ function readBase64(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
+}
+
+// Logo y fondo se guardan como logo.png o fondo.webp, sin importar cómo se
+// llamaba el archivo en el equipo del owner.
+function brandingName(key: "logo" | "background", original: string) {
+  const ext = (original.split(".").pop() ?? "png").toLowerCase().replace("jpeg", "jpg");
+  return `${key === "logo" ? "logo" : "fondo"}.${ext}`;
 }
 
 function safeFileName(name: string) {
@@ -322,7 +334,7 @@ function render() {
     if (key === "background" && !video && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) return hooks.notice("El fondo debe ser PNG, JPG, WebP, GIF, MP4 o WebM.", "error");
     if (video && file.size > 10 * 1024 * 1024) return hooks.notice("El video supera 10 MB.", "error");
     if (!video && file.size > 2 * 1024 * 1024) return hooks.notice("La imagen supera 2 MB.", "error");
-    const name = safeFileName(file.name);
+    const name = brandingName(key, file.name);
     uploads.set(`branding/${name}`, { path: `branding/${name}`, contentBase64: await readBase64(file), size: file.size });
     net.branding![key] = `branding/${name}`;
     render();
@@ -541,6 +553,52 @@ function renderEditor() {
     } finally { ping.disabled = false; }
   });
 
+  // Versiones: se eligen de una lista en vez de escribirlas a mano.
+  const mcSelect = h("select", {}, h("option", { value: config.minecraft, text: config.minecraft })) as HTMLSelectElement;
+  const mcHint = h("small", {});
+  const loaderSelect = h("select", {}, h("option", { value: config.loader.version, text: config.loader.version })) as HTMLSelectElement;
+  const loaderHint = h("small", {});
+  const drawMcHint = () => {
+    mcHint.textContent = config.includeAureusMod !== false && config.minecraft !== "1.21.11" ? "El mod de Aureus es para 1.21.11; en esta versión no se instalará." : "";
+  };
+  const fillLoaders = async (pickRecommended: boolean) => {
+    loaderSelect.disabled = true;
+    loaderHint.textContent = "Cargando versiones…";
+    try {
+      const list = await invoke<LoaderVersion[]>("owner_loader_versions", { minecraft: config.minecraft });
+      if (!list.length) { loaderHint.textContent = `Fabric aún no tiene loader para ${config.minecraft}.`; return; }
+      const recommended = list.find(item => item.stable)?.version ?? list[0].version;
+      const known = list.some(item => item.version === config.loader.version);
+      if (!known && pickRecommended) config.loader.version = recommended;
+      const options = list.map(item => h("option", { value: item.version, text: `${item.version}${item.version === recommended ? " · recomendada" : item.stable ? "" : " · beta"}` }));
+      if (!list.some(item => item.version === config.loader.version)) options.unshift(h("option", { value: config.loader.version, text: `${config.loader.version} · no existe para ${config.minecraft}` }));
+      loaderSelect.replaceChildren(...options);
+      loaderSelect.value = config.loader.version;
+      loaderHint.textContent = list.some(item => item.version === config.loader.version) ? "" : "Elige una versión de la lista.";
+    } catch {
+      loaderHint.textContent = "No se pudo cargar la lista; se mantiene la versión actual.";
+    } finally { loaderSelect.disabled = false; refreshBar(); }
+  };
+  const fillVersions = async () => {
+    try {
+      gameVersions ??= (await invoke<GameVersion[]>("version_catalog")).filter(item => item.versionType === "release");
+      const ids = gameVersions.map(item => item.id);
+      if (!ids.includes(config.minecraft)) ids.unshift(config.minecraft);
+      mcSelect.replaceChildren(...ids.map(version => h("option", { value: version, text: version === "1.21.11" ? `${version} · la del mod de Aureus` : version })));
+      mcSelect.value = config.minecraft;
+    } catch { /* se queda la versión actual como única opción */ }
+  };
+  mcSelect.addEventListener("change", () => {
+    config.minecraft = mcSelect.value;
+    drawCard(); drawMcHint();
+    void fillLoaders(true);
+    if ((config.modrinth ?? []).some(mod => mod.version !== "latest")) hooks.notice("Revisa los mods con versión fijada: puede que no existan para esta versión de Minecraft.", "neutral");
+  });
+  loaderSelect.addEventListener("change", () => { config.loader.version = loaderSelect.value; loaderHint.textContent = ""; });
+  drawMcHint();
+  void fillVersions();
+  void fillLoaders(false);
+
   const general = h("article", { class: "panel owner-section" }, titleBlock("GENERAL", "Datos del servidor"),
     h("div", { class: "owner-grid" },
       field("Nombre", input(config.name, value => { config.name = value; drawCard(); }, { maxLength: 48 })),
@@ -549,8 +607,8 @@ function renderEditor() {
       h("div", { class: "owner-address" }, input(config.address, value => { config.address = value.trim(); pingState.textContent = ""; drawCard(); }, { maxLength: 260, placeholder: "play.miservidor.net" }), ping),
       pingState),
     h("div", { class: "owner-grid" },
-      field("Versión de Minecraft", input(config.minecraft, value => { config.minecraft = value.trim(); drawCard(); }, { maxLength: 32 })),
-      field("Fabric Loader", input(config.loader.version, value => { config.loader.version = value.trim(); }, { maxLength: 32 }))),
+      h("div", { class: "library-select" }, h("label", { text: "Versión de Minecraft" }), mcSelect, mcHint),
+      h("div", { class: "library-select" }, h("label", { text: "Fabric Loader" }), loaderSelect, loaderHint)),
     field("Descripción", input(config.description ?? "", value => { config.description = value; drawCard(); }, { maxLength: 240 })));
 
   const gb = (mb: number) => String(Math.round(mb / 1024));
@@ -561,7 +619,20 @@ function renderEditor() {
     h("p", { class: "muted-copy", text: "Aureus nunca usa más de la mitad de la RAM del equipo del jugador, y le avisa si no alcanza el mínimo." }));
 
   const modList = h("div", { class: "content-list owner-list" });
+  const modsHeading = titleBlock("MODS DE MODRINTH", "");
+  const lookupMods = () => {
+    const missing = (config.modrinth ?? []).map(mod => mod.project).filter(project => !modInfo.has(project) && !modInfoAsked.has(project));
+    if (!missing.length) return;
+    missing.forEach(project => modInfoAsked.add(project));
+    void invoke<ModProject[]>("owner_mod_projects", { projects: missing }).then(found => {
+      for (const item of found) modInfo.set(item.slug, { title: item.title, iconUrl: item.iconUrl });
+      if (found.length && modList.isConnected) drawMods();
+    }).catch(() => undefined);
+  };
   const drawMods = () => {
+    const count = (config.modrinth ?? []).length;
+    modsHeading.querySelector("h3")!.textContent = `${count} mod${count === 1 ? "" : "s"}`;
+    lookupMods();
     modList.replaceChildren(...(config.modrinth ?? []).map((mod, index) => {
       const actions = h("div", { class: "account-actions" });
       const pin = button(mod.version === "latest" ? "Fijar versión" : "Cambiar versión", "secondary", async () => {
@@ -576,7 +647,11 @@ function renderEditor() {
       });
       const remove = button("Quitar", "danger", () => { config.modrinth!.splice(index, 1); drawMods(); });
       actions.append(pin, remove);
-      return h("div", { class: "content-entry" }, h("div", {}, h("strong", { text: mod.project }), h("small", { text: mod.version === "latest" ? "Última versión" : `${mod.version} · versión fijada` })), actions);
+      const info = modInfo.get(mod.project);
+      const icon = h("div", { class: "owner-mod-icon" }, info?.iconUrl ? h("img", { src: info.iconUrl, alt: "", loading: "lazy" }) : (info?.title ?? mod.project).slice(0, 1).toUpperCase());
+      return h("div", { class: "content-entry owner-mod" },
+        h("div", { class: "owner-mod-name" }, icon, h("div", {}, h("strong", { text: info?.title ?? mod.project }), h("small", { text: `${mod.project} · ${mod.version === "latest" ? "última versión" : `${mod.version} (fijada)`}` }))),
+        actions);
     }));
     if (!config.modrinth?.length) modList.append(h("p", { class: "muted-copy", text: "Sin mods de Modrinth." }));
   };
@@ -592,6 +667,7 @@ function renderEditor() {
       results.replaceChildren(...hits.slice(0, 8).map(hit => h("div", { class: "content-entry" },
         h("div", {}, h("strong", { text: hit.title }), h("small", { text: hit.description.slice(0, 90) })),
         h("div", { class: "account-actions" }, button((config.modrinth ?? []).some(mod => mod.project === hit.slug) ? "Añadido" : "Añadir", "secondary", () => {
+          modInfo.set(hit.slug, { title: hit.title, iconUrl: hit.icon_url?.startsWith("https://cdn.modrinth.com/") ? hit.icon_url : null });
           if (!(config.modrinth ?? []).some(mod => mod.project === hit.slug)) config.modrinth!.push({ project: hit.slug, version: "latest" });
           drawMods(); results.hidden = true; search.value = "";
         })))));
@@ -599,27 +675,33 @@ function renderEditor() {
     } catch (error) { results.replaceChildren(h("p", { class: "muted-copy", text: String(error) })); }
   };
   search.addEventListener("keydown", event => { if (event.key === "Enter") void doSearch(); });
-  const mods = h("article", { class: "panel owner-section" }, titleBlock("MODS DE MODRINTH", `${(config.modrinth ?? []).length} mod${(config.modrinth ?? []).length === 1 ? "" : "s"}`),
+  const mods = h("article", { class: "panel owner-section" }, modsHeading,
     h("div", { class: "content-search" }, search, button("Buscar", "secondary", () => void doSearch())), results, modList,
     h("div", { class: "essential-settings owner-toggles" },
-      h("label", {}, h("span", {}, h("strong", { text: "Incluir el mod de Aureus" }), h("small", { text: "HUD y optimización para 1.21.11" })), checkbox(config.includeAureusMod !== false, value => { config.includeAureusMod = value; })),
+      h("label", {}, h("span", {}, h("strong", { text: "Incluir el mod de Aureus" }), h("small", { text: "HUD y optimización para 1.21.11" })), checkbox(config.includeAureusMod !== false, value => { config.includeAureusMod = value; drawMcHint(); })),
       h("label", {}, h("span", {}, h("strong", { text: "Bloquear mods del jugador" }), h("small", { text: "Solo se cargan los mods de esta lista. Si el jugador añade los suyos, se apartan a la carpeta mods-desactivados; nunca se borran" })), checkbox(config.exclusiveMods !== false, value => { config.exclusiveMods = value; }))));
 
   const files = h("article", { class: "panel owner-section" }, titleBlock("ARCHIVOS PROPIOS", "Configs, resourcepacks y shaders"));
-  const target = h("select", {}, ...MANAGED_TARGETS.map(([value, label]) => h("option", { value, text: label }))) as HTMLSelectElement;
+  const target = h("select", { title: "Dónde se instalan los archivos que subas" }, ...FILE_GROUPS.map(group => h("optgroup", { label: group.label },
+    ...group.folders.map(folder => h("option", { value: `${group.prefix}/${folder}`, text: `${group.label} · ${folder}` }))))) as HTMLSelectElement;
   const fileRows = h("div", { class: "content-list owner-list" });
   const drawFiles = () => {
     const current = server.files.filter(file => !file.path.startsWith("branding/") && !removed.has(`servers/${id}/${file.path}`)).map(file => ({ path: file.path, size: file.size, pending: false }));
     const pending = [...uploads.values()].filter(upload => upload.path.startsWith(`servers/${id}/`) && !upload.path.startsWith(`servers/${id}/branding/`)).map(upload => ({ path: upload.path.slice(`servers/${id}/`.length), size: upload.size, pending: true }));
     const rows = [...current.filter(file => !pending.some(p => p.path === file.path)), ...pending];
-    fileRows.replaceChildren(...rows.map(file => h("div", { class: "content-entry" },
-      h("div", {}, h("strong", { text: file.path.split("/").pop() ?? file.path }), h("small", { class: file.pending ? "owner-dirty" : "", text: `${file.path.startsWith("defaults/") ? "Solo la primera vez" : "Siempre igual"} · ${file.path.split("/").slice(0, -1).join("/")} · ${sizeLabel(file.size)}${file.pending ? " · sin publicar" : ""}` })),
+    const row = (file: (typeof rows)[number]) => h("div", { class: "content-entry" },
+      h("div", {}, h("strong", { text: file.path.split("/").pop() ?? file.path }), h("small", { class: file.pending ? "owner-dirty" : "", text: `${file.path.split("/").slice(1, -1).join("/")} · ${sizeLabel(file.size)}${file.pending ? " · sin publicar" : ""}` })),
       h("div", { class: "account-actions" }, button("Quitar", "danger", () => {
         const full = `servers/${id}/${file.path}`;
         if (file.pending) uploads.delete(full); else removed.add(full);
         drawFiles();
-      })))));
-    if (!rows.length) fileRows.append(h("p", { class: "muted-copy", text: "Sin archivos propios." }));
+      })));
+    fileRows.replaceChildren(...FILE_GROUPS.map(group => {
+      const inGroup = rows.filter(file => file.path.startsWith(`${group.prefix}/`));
+      return h("div", { class: "owner-file-group" },
+        h("div", { class: "owner-file-group-head" }, h("strong", { text: group.label }), h("small", { text: group.help })),
+        ...(inGroup.length ? inGroup.map(row) : [h("p", { class: "muted-copy", text: "Nada aún." })]));
+    }));
     refreshBar();
   };
   drawFiles();
@@ -671,7 +753,7 @@ function renderEditor() {
       const file = picked[0]; if (!file) return;
       if (!/\.(png|jpe?g|webp)$/i.test(file.name)) return hooks.notice("Usa una imagen PNG, JPG o WebP.", "error");
       if (file.size > 2 * 1024 * 1024) return hooks.notice("La imagen supera 2 MB.", "error");
-      const fileName = safeFileName(file.name);
+      const fileName = brandingName(key, file.name);
       const path = `servers/${id}/branding/${fileName}`;
       uploads.set(path, { path, contentBase64: await readBase64(file), size: file.size });
       config.branding![key] = `branding/${fileName}`;
